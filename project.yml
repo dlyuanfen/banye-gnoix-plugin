@@ -50,7 +50,7 @@ targets:
         CFBundleInfoDictionaryVersion: "6.0"
         CFBundleName: BanyePlugin
         CFBundlePackageType: FMWK
-        CFBundleShortVersionString: "1.4.5"
+        CFBundleShortVersionString: "1.4.6"
         CFBundleSupportedPlatforms:
           - iPhoneOS
         CFBundleVersion: "2"
@@ -92,6 +92,7 @@ targets:
         type: folder
       - path: Resources/Licenses
         type: folder
+      - path: Resources/Assets.xcassets
     info:
       path: Resources/AppInfo.plist
       properties:
@@ -102,7 +103,7 @@ targets:
         CFBundleInfoDictionaryVersion: "6.0"
         CFBundleName: 阅读
         CFBundlePackageType: APPL
-        CFBundleShortVersionString: "1.4.5"
+        CFBundleShortVersionString: "1.4.6"
         CFBundleVersion: "2"
         LSRequiresIPhoneOS: true
         MinimumOSVersion: "17.0"
@@ -138,6 +139,7 @@ targets:
         INFOPLIST_FILE: Resources/AppInfo.plist
         GENERATE_INFOPLIST_FILE: NO
         TARGETED_DEVICE_FAMILY: "1,2"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
     dependencies:
       - target: GnoixPluginKit
         embed: true
