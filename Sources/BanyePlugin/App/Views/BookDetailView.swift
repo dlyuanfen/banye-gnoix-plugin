@@ -8,6 +8,7 @@ struct BookDetailView: View {
     @EnvironmentObject private var sourceRepo: BookSourceRepository
     @EnvironmentObject private var downloader: DownloadManager
     @Environment(\.dismiss) private var dismiss
+    @ObservedObject private var chrome = BanyeChromeState.shared
 
     @State private var detail: Book
     @State private var chapters: [BookChapter] = []
@@ -46,69 +47,26 @@ struct BookDetailView: View {
             .padding(DS.Spacing.lg)
         }
         .background(AppBackground())
-        .navigationTitle(detail.name)
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Menu {
-                    Button {
-                        Task { await loadAll(force: true) }
-                    } label: {
-                        Label("刷新", systemImage: "arrow.clockwise")
-                    }
-                    Divider()
-                    if isDownloadingThis {
-                        Button(role: .destructive) {
-                            downloader.cancel()
-                        } label: {
-                            Label("停止下载", systemImage: "stop.circle")
-                        }
-                    } else {
-                        Button {
-                            startDownload()
-                        } label: {
-                            Label(downloadTitle, systemImage: "arrow.down.circle")
-                        }
-                        .disabled(uncachedCount == 0 || source == nil || downloader.isDownloading)
-                        if currentChapterIndex > 0, uncachedCount > 0 {
-                            Button {
-                                startDownload(fromCurrent: true)
-                            } label: {
-                                Label("从当前章往后下载", systemImage: "arrow.down.to.line")
-                            }
-                            .disabled(source == nil || downloader.isDownloading)
-                        }
-                    }
-                    if !downloader.isDownloading, retryCount > 0 {
-                        Button {
-                            retryFailed()
-                        } label: {
-                            Label("重试失败的 \(retryCount) 章", systemImage: "arrow.clockwise.circle")
-                        }
-                        .disabled(source == nil)
-                    }
-                    if cachedCount > 0 {
-                        Button(role: .destructive) {
-                            shelf.clearCache(for: detail.bookUrl)
-                            toast = "已清除本书缓存"
-                        } label: {
-                            Label("清除本书缓存", systemImage: "trash.slash")
-                        }
-                        .disabled(isDownloadingThis)
-                    }
-                    if inShelf {
-                        Divider()
-                        Button(role: .destructive) {
-                            toggleShelf()
-                        } label: {
-                            Label("移出书架", systemImage: "trash")
-                        }
-                    }
-                } label: {
-                    Image(systemName: "ellipsis.circle")
+        .navigationBarHidden(true)
+        .safeAreaInset(edge: .top) {
+            HStack {
+                Button { dismiss() } label: {
+                    Image(systemName: "chevron.left").font(.system(size: 16, weight: .semibold))
+                        .frame(width: 40, height: 40)
+                        .background(Circle().fill(Color(.secondarySystemBackground)))
                 }
+                .foregroundStyle(.primary)
+                .accessibilityLabel("返回")
+                Spacer()
+                Text(detail.name).font(.headline).lineLimit(1)
+                Spacer()
+                detailMenu.frame(width: 40, height: 40)
             }
+            .padding(.horizontal, 14).padding(.vertical, 6)
+            .background(AppBackground())
         }
+        .onAppear { chrome.detailOpen = true }
+        .onDisappear { chrome.detailOpen = false }
         .task { await loadAll(force: false) }
         .onChange(of: downloader.notice) { _, notice in
             guard let notice, notice.bookUrl == detail.bookUrl, readingChapter == nil else { return }
@@ -126,6 +84,67 @@ struct BookDetailView: View {
             }
         }
         .toast($toast)
+    }
+
+    private var detailMenu: some View {
+            Menu {
+                Button {
+                    Task { await loadAll(force: true) }
+                } label: {
+                    Label("刷新", systemImage: "arrow.clockwise")
+                }
+                Divider()
+                if isDownloadingThis {
+                    Button(role: .destructive) {
+                        downloader.cancel()
+                    } label: {
+                        Label("停止下载", systemImage: "stop.circle")
+                    }
+                } else {
+                    Button {
+                        startDownload()
+                    } label: {
+                        Label(downloadTitle, systemImage: "arrow.down.circle")
+                    }
+                    .disabled(uncachedCount == 0 || source == nil || downloader.isDownloading)
+                    if currentChapterIndex > 0, uncachedCount > 0 {
+                        Button {
+                            startDownload(fromCurrent: true)
+                        } label: {
+                            Label("从当前章往后下载", systemImage: "arrow.down.to.line")
+                        }
+                        .disabled(source == nil || downloader.isDownloading)
+                    }
+                }
+                if !downloader.isDownloading, retryCount > 0 {
+                    Button {
+                        retryFailed()
+                    } label: {
+                        Label("重试失败的 \(retryCount) 章", systemImage: "arrow.clockwise.circle")
+                    }
+                    .disabled(source == nil)
+                }
+                if cachedCount > 0 {
+                    Button(role: .destructive) {
+                        shelf.clearCache(for: detail.bookUrl)
+                        toast = "已清除本书缓存"
+                    } label: {
+                        Label("清除本书缓存", systemImage: "trash.slash")
+                    }
+                    .disabled(isDownloadingThis)
+                }
+                if inShelf {
+                    Divider()
+                    Button(role: .destructive) {
+                        toggleShelf()
+                    } label: {
+                        Label("移出书架", systemImage: "trash")
+                    }
+                }
+            } label: {
+                Image(systemName: "ellipsis.circle")
+            }
+
     }
 
     // MARK: - 头部

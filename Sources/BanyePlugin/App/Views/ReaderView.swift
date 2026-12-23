@@ -124,19 +124,22 @@ struct ReaderView: View {
                 theme.background.ignoresSafeArea()
                 VStack(spacing: 12) {
                     if !immersive {
-                    Text(chapters[safe: currentIndex]?.title ?? "正文")
-                        .font(.caption).foregroundStyle(theme.text.opacity(0.6))
-                        .lineLimit(1)
-                        .frame(height: 20)
-                        // 与正文左边缘对齐，不再居中
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                    HStack {
+                        Text(chapters[safe: currentIndex]?.title ?? "正文")
+                            .lineLimit(1)
+                        Spacer()
+                        ReaderClock()
+                    }
+                    .font(.caption).foregroundStyle(theme.text.opacity(0.6))
+                    .frame(height: 20)
+                    .padding(.horizontal, scrollMode ? 0 : margin)
                     }
                     if scrollMode {
                         scrollReader(layout: layout)
                             .frame(width: layout.width, height: layout.height)
                     } else {
-                        page(layout: layout)
-                            .frame(width: layout.width, height: layout.height)
+                        page(layout: layout, screenWidth: geometry.size.width)
+                            .frame(width: geometry.size.width, height: layout.height)
                     }
                     if !immersive {
                     HStack {
@@ -151,16 +154,12 @@ struct ReaderView: View {
                         }
                         ReaderBattery()
                     }
-                    // 时钟独立居中，不受两侧文字宽度变化影响
-                    .overlay {
-                        // 阅读时状态栏隐藏，这里补回当前时间
-                        ReaderClock()
-                    }
                     .font(.caption2).monospacedDigit()
                     .foregroundStyle(theme.text.opacity(0.6)).frame(height: 16)
+                    .padding(.horizontal, scrollMode ? 0 : margin)
                     }
                 }
-                .padding(.horizontal, margin).padding(.vertical, 12)
+                .padding(.horizontal, scrollMode ? margin : 0).padding(.vertical, 12)
                 // 阅读页调光：纯黑覆盖层压暗，不影响点击（allowsHitTesting false）
                 if dim > 0 {
                     Color.black.opacity(min(0.55, max(0, dim)))
@@ -222,10 +221,10 @@ struct ReaderView: View {
                 reader.message = "已复制书名"
             }
         }
-        .sheet(isPresented: $showSettings) { settingsSheet }
-        .sheet(isPresented: $showTTS) { ttsSheet }
-        .sheet(isPresented: $showCatalog) { catalogSheet }
-        .sheet(isPresented: $showBookmarks) { bookmarksSheet }
+        .sheet(isPresented: $showSettings) { settingsSheet.presentationDetents([.large]).presentationDragIndicator(.visible) }
+        .sheet(isPresented: $showTTS) { ttsSheet.presentationDetents([.large]).presentationDragIndicator(.visible) }
+        .sheet(isPresented: $showCatalog) { catalogSheet.presentationDetents([.large]).presentationDragIndicator(.visible) }
+        .sheet(isPresented: $showBookmarks) { bookmarksSheet.presentationDetents([.large]).presentationDragIndicator(.visible) }
         .sheet(isPresented: $showSourceSwitch) {
             SourceSwitchView(book: book, chapterTitle: chapters[safe: currentIndex]?.title ?? "",
                              chapterIndex: currentIndex) { target, catalog, index, content in
@@ -242,6 +241,9 @@ struct ReaderView: View {
         .onChange(of: downloader.notice) { _, notice in
             guard let notice, notice.bookUrl == book.bookUrl else { return }
             reader.message = notice.message
+        }
+        .onChange(of: tts.errorMessage) { _, message in
+            if let message { reader.message = message; tts.errorMessage = nil }
         }
         .toast($reader.message)
     }
@@ -342,7 +344,7 @@ struct ReaderView: View {
         }
     }
 
-    private func page(layout: PageLayout) -> some View {
+    private func page(layout: PageLayout, screenWidth: Double) -> some View {
         ZStack {
             if reader.isLoading {
                 ProgressView("正在加载正文…").tint(theme.text)
@@ -353,7 +355,7 @@ struct ReaderView: View {
                     Button("换源") { showSourceSwitch = true }.buttonStyle(.bordered)
                 }
             } else if let pages = reader.pagination {
-                renderedPage(pages, layout: layout)
+                renderedPage(pages, layout: layout, screenWidth: screenWidth)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -363,8 +365,8 @@ struct ReaderView: View {
         .onTapGesture { location in
             guard settlingOffset == nil, !showCopyActions else { return }
             if showControls { withAnimation(DS.Motion.quick) { showControls = false } }
-            else if location.x < layout.width * 0.3 { turn(-1) }
-            else if location.x > layout.width * 0.7 { turn(1) }
+            else if location.x < screenWidth * 0.3 { turn(-1) }
+            else if location.x > screenWidth * 0.7 { turn(1) }
             else { withAnimation(DS.Motion.quick) { showControls = true } }
         }
         .gesture(DragGesture(minimumDistance: 8, coordinateSpace: .named("readerScreen"))
@@ -377,7 +379,7 @@ struct ReaderView: View {
             }
             .onEnded { value in
                 guard !PageTurnGesture.isExitEdge(startX: value.startLocation.x) else { return }
-                finishDrag(value.translation, layout: layout)
+                finishDrag(value.translation, layout: layout, screenWidth: screenWidth)
             })
         // 同时识别，不让点击和拖动等待系统 contextMenu 的长按判定。
         .simultaneousGesture(LongPressGesture(minimumDuration: 0.45, maximumDistance: 8)
@@ -395,18 +397,18 @@ struct ReaderView: View {
             Text("本章暂无正文").foregroundStyle(theme.text.opacity(0.6))
         } else {
             TextPageView(
-                pagination: pages, page: page, color: theme.text,
+                pagination: pages, page: page, color: theme.text, background: theme.background,
                 imageProvider: { [weak imageStore] url in imageStore?.image(for: url) },
                 imageVersion: imageStore.loadedCount
             )
         }
     }
 
-    private func renderedPage(_ pages: TextPagination, layout: PageLayout) -> some View {
+    private func renderedPage(_ pages: TextPagination, layout: PageLayout, screenWidth: Double) -> some View {
         let pageNumber = reader.pageIndex
         let label = pages.text.isEmpty ? "本章暂无正文" : pages.text(at: pageNumber)
         let offset = reduceMotion ? 0 : settlingOffset ?? PageTurnGesture.offset(
-            horizontal: dragTranslation.width, vertical: dragTranslation.height, width: layout.width)
+            horizontal: dragTranslation.width, vertical: dragTranslation.height, width: screenWidth)
         let visual = ZStack {
             ForEach(-1...1, id: \.self) { relative in
                 Group {
@@ -418,8 +420,11 @@ struct ReaderView: View {
                     }
                 }
                 .frame(width: layout.width, height: layout.height)
+                .frame(width: screenWidth, height: layout.height)
                 .background(theme.background)
-                .offset(x: pageOffset(relative: relative, offset: offset, width: layout.width))
+                .clipped()
+                .zIndex(pageZIndex(relative: relative, offset: offset))
+                .offset(x: pageOffset(relative: relative, offset: offset, width: screenWidth))
                 .shadow(color: shadowOpacity(relative: relative, offset: offset),
                         radius: pageTurnMode == "simulation" ? 14 : 6, x: -4)
                 .accessibilityHidden(relative != 0)
@@ -456,6 +461,14 @@ struct ReaderView: View {
         default: // slide
             return Double(relative) * width + offset
         }
+    }
+
+    /// 覆盖/仿真时盖入页在最上层，旧页被完全遮住不透出重影
+    private func pageZIndex(relative: Int, offset: Double) -> Double {
+        guard pageTurnMode == "cover" || pageTurnMode == "simulation" else { return 0 }
+        if offset < 0 { return relative == 1 ? 2 : (relative == 0 ? 1 : 0) }
+        if offset > 0 { return relative == -1 ? 2 : (relative == 0 ? 1 : 0) }
+        return relative == 0 ? 1 : 0
     }
 
     private func shadowOpacity(relative: Int, offset: Double) -> Color {
@@ -504,7 +517,7 @@ struct ReaderView: View {
         }
     }
 
-    private func finishDrag(_ translation: CGSize, layout: PageLayout) {
+    private func finishDrag(_ translation: CGSize, layout: PageLayout, screenWidth: Double) {
         guard settlingOffset == nil, !showCopyActions, !showControls,
               !reader.isLoading, let pages = reader.pagination else { return }
         var direction = PageTurnGesture.direction(horizontal: translation.width, vertical: translation.height)
@@ -518,7 +531,7 @@ struct ReaderView: View {
             reader.turn(direction)
             direction = 0
         }
-        let offset = PageTurnGesture.offset(horizontal: translation.width, vertical: translation.height, width: layout.width)
+        let offset = PageTurnGesture.offset(horizontal: translation.width, vertical: translation.height, width: screenWidth)
         guard offset != 0 else { return }
         let id = UUID()
         settlingID = id
@@ -527,7 +540,7 @@ struct ReaderView: View {
         let page = reader.pageIndex
         // 手指离开后仅补完剩余位移；点击翻页不经过此动画。
         withAnimation(.easeOut(duration: 0.1), completionCriteria: .removed) {
-            settlingOffset = direction == 0 ? 0 : -Double(direction) * layout.width
+            settlingOffset = direction == 0 ? 0 : -Double(direction) * screenWidth
         } completion: {
             guard settlingID == id else { return }
             if reader.pagination === pages, currentIndex == chapter, reader.pageIndex == page, direction != 0 {

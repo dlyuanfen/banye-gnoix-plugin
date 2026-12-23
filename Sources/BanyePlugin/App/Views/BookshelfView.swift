@@ -20,14 +20,21 @@ struct BookshelfView: View {
             Group {
                 if shelf.books.isEmpty {
                     emptyContent
+                } else if chrome.shelfListMode {
+                    listContent
                 } else {
                     gridContent
                 }
             }
             .background(AppBackground())
             .navigationBarHidden(true)
-            .navigationDestination(item: $selectedBook) { book in
+            .sheet(item: $selectedBook) { book in
                 BookDetailView(book: book)
+                    .environmentObject(BookSourceRepository.shared)
+                    .environmentObject(BookshelfRepository.shared)
+                    .environmentObject(DownloadManager.shared)
+                    .presentationDetents([.large])
+                    .presentationDragIndicator(.visible)
             }
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -108,6 +115,38 @@ struct BookshelfView: View {
                 .padding(.top, 6)
                 .padding(.bottom, 24)
             }
+        }
+    }
+
+    private var listContent: some View {
+        ScrollView {
+            LazyVStack(spacing: 0) {
+                ForEach(shelf.books) { item in
+                    Button { selectedBook = item.book } label: {
+                        HStack(spacing: 14) {
+                            BookCover(url: item.book.displayCover, width: 52, height: 73,
+                                      fallbackText: item.book.name)
+                                .clipShape(RoundedRectangle(cornerRadius: 6))
+                            VStack(alignment: .leading, spacing: 5) {
+                                Text(item.book.name).font(.system(size: 17))
+                                    .foregroundStyle(.primary).lineLimit(1)
+                                Text(item.progress > 0 ? "已读 \(Int(item.progress * 100))%" : "未读")
+                                    .font(.system(size: 13)).foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            if item.hasUpdate {
+                                Circle().fill(Color.red).frame(width: 10, height: 10)
+                            }
+                        }
+                        .padding(.horizontal, 16).padding(.vertical, 10)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .contextMenu { contextMenu(for: item) }
+                    Divider().padding(.leading, 82)
+                }
+            }
+            .padding(.bottom, 24)
         }
     }
 

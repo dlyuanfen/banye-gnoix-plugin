@@ -39,10 +39,12 @@ struct TTSVoice: Identifiable, Hashable {
 /// 听书引擎：百度/自定义链接模板（AVPlayer 分段流式播放）+ 系统 TTS。
 /// 可选发音人（百度 per）与倍速；退出阅读由 ReaderView 调 stop()。
 @MainActor
-final class BanyeTTS: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
+final class BanyeTTS: NSObject, ObservableObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate {
     static let shared = BanyeTTS()
 
     @Published var isSpeaking = false
+    /// 听书失败提示（不静默），ReaderView 监听后 toast
+    @Published var errorMessage: String?
     @Published var isPaused = false
     @Published private(set) var customSources: [TTSSource] = []
     @Published var selectedSourceId: String {
@@ -58,10 +60,10 @@ final class BanyeTTS: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
     static let speedOptions: [Double] = [0.8, 1.0, 1.25, 1.5, 2.0]
 
     private let synth = AVSpeechSynthesizer()
-    private var player: AVPlayer?
+    private var player: AVAudioPlayer?
+    private var downloadTask: Task<Void, Never>?
     private var chunks: [String] = []
     private var chunkIndex = 0
-    private var endObserver: NSObjectProtocol?
     private var generation = 0
 
     var allSources: [TTSSource] { [TTSSource.baidu, TTSSource.system] + customSources }
@@ -125,7 +127,7 @@ final class BanyeTTS: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
             speakWithSystem(title: title, body: body)
         } else {
             // 链接型按句分段（约 180 字一段），逐段请求播放，避免超长 URL
-            chunks = Self.splitChunks("\(title)。\(body)", limit: 180)
+            chunks = Self.splitChunks("\(title)。\(body)", limit: 100)
             chunkIndex = 0
             isSpeaking = true
             isPaused = false
@@ -175,34 +177,59 @@ final class BanyeTTS: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
             return
         }
         guard let url = chunkURL(chunks[chunkIndex]) else {
-            chunkIndex += 1
-            playNextChunk(generation: gen)
+            fail("听书链接无效，请检查听书源模板")
             return
         }
-        let item = AVPlayerItem(url: url)
-        let player = AVPlayer(playerItem: item)
-        // 模板自带语速占位符时不再叠加播放倍速，避免双重加速
-        player.rate = selectedSource.template.contains("{{speakSpeed}}") ? 1.0 : Float(speed)
-        self.player = player
-        if let endObserver { NotificationCenter.default.removeObserver(endObserver) }
-        endObserver = NotificationCenter.default.addObserver(
-            forName: AVPlayerItem.didPlayToEndTimeNotification, object: item, queue: .main
-        ) { [weak self] _ in
-            Task { @MainActor in
+        // 百度返回 WAV，AVPlayer 流式播放常无声；先整段下载再用 AVAudioPlayer 播
+        downloadTask?.cancel()
+        downloadTask = Task { [weak self] in
+            do {
+                var request = URLRequest(url: url)
+                request.timeoutInterval = 20
+                request.setValue("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15",
+                                 forHTTPHeaderField: "User-Agent")
+                request.setValue("https://tts.baidu.com/", forHTTPHeaderField: "Referer")
+                let (data, response) = try await URLSession.shared.data(for: request)
                 guard let self, gen == self.generation else { return }
-                self.chunkIndex += 1
-                self.playNextChunk(generation: gen)
+                let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+                guard status == 200, data.count > 1000 else {
+                    self.fail("听书源返回异常（\(status)），请换发音人或稍后再试")
+                    return
+                }
+                let audio = try AVAudioPlayer(data: data)
+                audio.delegate = self
+                audio.enableRate = true
+                audio.rate = self.selectedSource.template.contains("{{speakSpeed}}") ? 1.0 : Float(self.speed)
+                self.player = audio
+                audio.prepareToPlay()
+                if !audio.play() { self.fail("听书播放失败，请重试") }
+            } catch {
+                guard let self, gen == self.generation, !Task.isCancelled else { return }
+                self.fail("听书请求失败：\(error.localizedDescription)")
             }
         }
-        player.play()
-        if player.rate == 0 { player.rate = selectedSource.template.contains("{{speakSpeed}}") ? 1.0 : Float(speed) }
+    }
+
+    private func fail(_ message: String) {
+        errorMessage = message
+        isSpeaking = false
+        isPaused = false
+        player = nil
+    }
+
+    nonisolated func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
+        Task { @MainActor in
+            guard flag else { fail("听书播放中断"); return }
+            chunkIndex += 1
+            playNextChunk(generation: generation)
+        }
     }
 
     func togglePause() {
         if let player {
             if isPaused {
-                player.play()
                 player.rate = selectedSource.template.contains("{{speakSpeed}}") ? 1.0 : Float(speed)
+                player.play()
                 isPaused = false
             } else {
                 player.pause()
@@ -218,10 +245,10 @@ final class BanyeTTS: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
     func stop() {
         generation += 1
         synth.stopSpeaking(at: .immediate)
-        player?.pause()
+        downloadTask?.cancel()
+        downloadTask = nil
+        player?.stop()
         player = nil
-        if let endObserver { NotificationCenter.default.removeObserver(endObserver) }
-        endObserver = nil
         chunks = []
         chunkIndex = 0
         isSpeaking = false

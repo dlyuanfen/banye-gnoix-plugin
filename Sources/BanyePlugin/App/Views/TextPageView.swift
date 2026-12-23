@@ -7,14 +7,14 @@ struct TextPageView: UIViewRepresentable {
     let pagination: TextPagination
     let page: Int
     let color: Color
+    var background: Color = .clear
     var imageProvider: (String) -> UIImage?
     /// 图片就绪计数，变化时强制重绘当前页
     var imageVersion: Int = 0
 
     func makeUIView(context: Context) -> PageCanvas {
         let view = PageCanvas()
-        view.backgroundColor = .clear
-        view.isOpaque = false
+        view.isOpaque = true
         view.isUserInteractionEnabled = false
         return view
     }
@@ -22,6 +22,7 @@ struct TextPageView: UIViewRepresentable {
     func updateUIView(_ view: PageCanvas, context: Context) {
         let textColor = UIColor(color)
         // 拖动只改变页面的位置；正文、页码、颜色或图片就绪状态没变时无需重新绘制。
+        view.backgroundColor = UIColor(background)
         guard view.pagination !== pagination || view.page != page
             || view.textColor != textColor || view.imageVersion != imageVersion else { return }
         view.pagination = pagination

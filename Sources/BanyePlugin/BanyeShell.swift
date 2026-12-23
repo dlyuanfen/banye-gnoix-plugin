@@ -20,7 +20,7 @@ public final class BanyePluginEntry: NSObject, GnoixPluginEntryPoint {
 @MainActor
 public final class BanyeModule: GnoixModule {
     public static var descriptor: GnoixModuleDescriptor {
-        GnoixModuleDescriptor(id: "banye", title: "半页", iconSystemName: "book.fill", order: 51, version: "1.1.0")
+        GnoixModuleDescriptor(id: "banye", title: "半页", iconSystemName: "book.fill", order: 51, version: "1.2.0")
     }
     public static var capabilities: Set<GnoixCapability> { [.backgroundAudio, .largeCache] }
     private var context: GnoixModuleContext?
@@ -54,6 +54,10 @@ final class BanyeChromeState: ObservableObject {
     @Published var isReading = false
     /// 右上角菜单「本地导入」触发书架文件选择器（计数变化即触发）
     @Published var importRequest = 0
+    /// 书籍详情页打开时隐藏顶部导航（详情页全屏、自带返回）
+    @Published var detailOpen = false
+    /// 书架列表模式（false=网格，true=列表），右上角四格图标切换
+    @Published var shelfListMode = false
     private init() {}
     func setReading(_ value: Bool) {
         guard isReading != value else { return }
@@ -67,24 +71,41 @@ struct BanyeRootView: View {
     @State private var visited: Set<BanyePage> = [.shelf]
     @State private var pendingSearch: String?
     @State private var showSearch = false
+    @State private var showSources = false
+    @State private var showSettings = false
     @ObservedObject private var chrome = BanyeChromeState.shared
 
     var body: some View {
         VStack(spacing: 0) {
-            topBar
+            if !chrome.detailOpen { topBar }
             ZStack {
                 pageView(.shelf) { BookshelfView(onDiscover: { page = .discover }) }
                 pageView(.discover) {
                     DiscoverView { keyword in pendingSearch = keyword; showSearch = true }
                 }
-                pageView(.sources) { BookSourceView() }
-                pageView(.settings) { SettingsView() }
             }
         }
         .background(Color(light: .white, dark: .black).ignoresSafeArea())
         // 搜索向上弹出 sheet，下拉关闭（按用户视频），不做整页跳转
         .sheet(isPresented: $showSearch) {
             SearchView(pendingKeyword: $pendingSearch, onBack: { showSearch = false })
+                .environmentObject(BookSourceRepository.shared)
+                .environmentObject(BookshelfRepository.shared)
+                .environmentObject(DownloadManager.shared)
+                .presentationDetents([.large])
+                .presentationDragIndicator(.visible)
+        }
+        // 设置/书源和搜索一样向上弹出 sheet、下拉关闭
+        .sheet(isPresented: $showSources) {
+            BookSourceView()
+                .environmentObject(BookSourceRepository.shared)
+                .environmentObject(BookshelfRepository.shared)
+                .environmentObject(DownloadManager.shared)
+                .presentationDetents([.large])
+                .presentationDragIndicator(.visible)
+        }
+        .sheet(isPresented: $showSettings) {
+            SettingsView()
                 .environmentObject(BookSourceRepository.shared)
                 .environmentObject(BookshelfRepository.shared)
                 .environmentObject(DownloadManager.shared)
@@ -129,32 +150,27 @@ struct BanyeRootView: View {
             .background(Capsule().fill(Color(.secondarySystemBackground)))
             Spacer()
             HStack(spacing: 16) {
+                // 四格图标：书架列表模式选择（网格/列表切换），不是菜单
+                Button { chrome.shelfListMode.toggle() } label: {
+                    Image(systemName: chrome.shelfListMode ? "list.bullet" : "square.grid.2x2")
+                        .font(.system(size: 16, weight: .medium))
+                }
+                .accessibilityLabel(chrome.shelfListMode ? "切换为网格" : "切换为列表")
+                // 三个点：选项菜单
                 Menu {
                     Button { page = .shelf } label: { Label("书架", systemImage: "books.vertical") }
                     Button { page = .discover } label: { Label("发现", systemImage: "sparkles") }
                     Button { showSearch = true } label: { Label("搜索", systemImage: "magnifyingglass") }
-                    Button { page = .sources } label: { Label("书源管理", systemImage: "square.stack.3d.up") }
+                    Button { showSources = true } label: { Label("书源管理", systemImage: "square.stack.3d.up") }
                     Button {
                         page = .shelf
                         chrome.importRequest += 1
                     } label: { Label("本地导入 TXT/EPUB", systemImage: "square.and.arrow.down") }
-                    Button { page = .settings } label: { Label("设置", systemImage: "gearshape") }
-                } label: {
-                    Image(systemName: "square.grid.2x2").font(.system(size: 16, weight: .medium))
-                }
-                .accessibilityLabel("菜单")
-                Menu {
-                    Button { showSearch = true } label: { Label("搜索", systemImage: "magnifyingglass") }
-                    Button { page = .sources } label: { Label("书源管理", systemImage: "square.stack.3d.up") }
-                    Button {
-                        page = .shelf
-                        chrome.importRequest += 1
-                    } label: { Label("本地导入", systemImage: "plus") }
-                    Button { page = .settings } label: { Label("设置", systemImage: "gearshape") }
+                    Button { showSettings = true } label: { Label("设置", systemImage: "gearshape") }
                 } label: {
                     Image(systemName: "ellipsis.circle").font(.system(size: 19))
                 }
-                .accessibilityLabel("更多")
+                .accessibilityLabel("更多选项")
             }
             .foregroundStyle(.primary)
             .padding(.horizontal, 14)

@@ -88,9 +88,11 @@ struct BookSourceView: View {
                     groupBar
                 }
             }
-            .sheet(isPresented: $showImport) { importSheet }
+            .sheet(isPresented: $showImport) { importSheet.presentationDetents([.large]).presentationDragIndicator(.visible) }
             .sheet(item: $debugSource) { source in
                 SourceDebugView(source: source)
+                    .presentationDetents([.large])
+                    .presentationDragIndicator(.visible)
             }
             .fileImporter(
                 isPresented: $showFileImporter,

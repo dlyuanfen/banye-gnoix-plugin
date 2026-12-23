@@ -86,10 +86,15 @@ struct DiscoverView: View {
             }
             .background(DiscoverBackground())
             .navigationBarHidden(true)
-            .navigationDestination(item: $selectedBook) { book in
+            .sheet(item: $selectedBook) { book in
                 BookDetailView(book: book)
+                    .environmentObject(BookSourceRepository.shared)
+                    .environmentObject(BookshelfRepository.shared)
+                    .environmentObject(DownloadManager.shared)
+                    .presentationDetents([.large])
+                    .presentationDragIndicator(.visible)
             }
-            .sheet(isPresented: $showSourcePicker) { sourcePicker }
+            .sheet(isPresented: $showSourcePicker) { sourcePicker.presentationDetents([.medium, .large]).presentationDragIndicator(.visible) }
         }
         .task {
             if list == nil { list = BookList.loadBuiltin() }
