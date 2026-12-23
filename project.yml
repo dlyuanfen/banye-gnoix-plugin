@@ -141,6 +141,3 @@ targets:
     dependencies:
       - target: GnoixPluginKit
         embed: true
-      - package: kingfisher
-        product: Kingfisher
-        embed: true
