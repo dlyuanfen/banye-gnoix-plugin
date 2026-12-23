@@ -24,9 +24,9 @@ public final class AnalyzeByXPath {
         } else {
             let text = String(describing: doc)
             if text.lowercased().hasPrefix("<?xml") {
-                self.root = try SwiftSoup.parse(text, "", Parser.xmlParser())
+                self.root = try parse(text, "", Parser.xmlParser())
             } else {
-                self.root = try SwiftSoup.parse(text)
+                self.root = try parse(text)
             }
         }
     }

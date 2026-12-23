@@ -25,9 +25,9 @@ public final class AnalyzeByJSoup {
         let text = String(describing: doc)
         // XML 文档使用 XML parser。
         if text.lowercased().hasPrefix("<?xml") {
-            return try SwiftSoup.parse(text, "", Parser.xmlParser())
+            return try parse(text, "", Parser.xmlParser())
         }
-        return try SwiftSoup.parse(text)
+        return try parse(text)
     }
 
     // MARK: - Public API
