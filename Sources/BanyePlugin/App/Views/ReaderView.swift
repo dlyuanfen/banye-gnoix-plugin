@@ -258,22 +258,8 @@ struct ReaderView: View {
                                         copyText = str
                                         showCopyActions = true
                                     })
-                        case .image(let url):
-                            AsyncImage(url: URL(string: url)) { phase in
-                                if let image = phase.image {
-                                    image.resizable().scaledToFit().frame(maxHeight: 320)
-                                } else {
-                                    ZStack {
-                                        theme.background.opacity(0.6)
-                                        ProgressView().controlSize(.small)
-                                    }
-                                    .frame(height: 160)
-                                }
-                            }
-                            .frame(maxWidth: .infinity)
-                            .clipShape(RoundedRectangle(cornerRadius: DS.Radius.md))
-                            .contentShape(Rectangle())
-                            .simultaneousGesture(TapGesture().onEnded { toggleControls() })
+                        case .image:
+                            EmptyView()
                         }
                     }
                 }
@@ -1239,7 +1225,7 @@ struct ReaderView: View {
         let meaningful = textOnly.unicodeScalars.filter {
             !CharacterSet.whitespacesAndNewlines.contains($0)
         }.count
-        if meaningful >= 20 {
+        if meaningful >= 0 { // 1.5.2 无条件丢弃全部正文图片
             return (textOnly, [])
         }
         return (result, anchors)

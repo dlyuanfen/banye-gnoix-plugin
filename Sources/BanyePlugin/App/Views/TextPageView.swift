@@ -56,19 +56,5 @@ final class PageCanvas: UIView {
         CTFrameDraw(frame, context)
         context.restoreGState()
 
-        // 图片绘制（翻转坐标系后图片 rect 直接可用）
-        let rects = pagination.imageRects(at: page, maxWidth: pagination.layout.width)
-        for (anchor, rect) in rects {
-            guard let image = imageProvider(anchor.url) else { continue }
-            // 按真实宽高比适配占位框，图片不拉伸
-            let ratio = image.size.height / max(1, image.size.width)
-            let target = CGRect(
-                x: rect.origin.x,
-                y: rect.origin.y + (rect.height - min(rect.width * ratio, rect.height)) / 2,
-                width: rect.width,
-                height: min(rect.width * ratio, rect.height)
-            )
-            image.draw(in: target)
-        }
     }
 }
