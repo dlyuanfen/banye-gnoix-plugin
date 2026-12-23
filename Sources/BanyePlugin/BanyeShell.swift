@@ -76,14 +76,16 @@ struct BanyeRootView: View {
     @ObservedObject private var chrome = BanyeChromeState.shared
 
     var body: some View {
-        VStack(spacing: 0) {
-            if !chrome.detailOpen { topBar }
-            ZStack {
-                pageView(.shelf) { BookshelfView(onDiscover: { page = .discover }) }
-                pageView(.discover) {
-                    DiscoverView { keyword in pendingSearch = keyword; showSearch = true }
-                }
+        ZStack {
+            pageView(.shelf) { BookshelfView(onDiscover: { page = .discover }) }
+            pageView(.discover) {
+                DiscoverView { keyword in pendingSearch = keyword; showSearch = true }
             }
+        }
+        // 顶部导航毛玻璃：safeAreaInset 让书架/发现内容向上滑时从导航栏
+        // 底下穿过，被 topBar 的 material 背景模糊遮住，不与导航文字重叠看清。
+        .safeAreaInset(edge: .top, spacing: 0) {
+            if !chrome.detailOpen { topBar }
         }
         .background(Color(light: .white, dark: .black).ignoresSafeArea())
         // 搜索向上弹出 sheet，下拉关闭（按用户视频），不做整页跳转
@@ -179,6 +181,15 @@ struct BanyeRootView: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 6)
+        // 毛玻璃背景延伸到状态栏：内容滑到导航栏底下被模糊，
+        // 只透出色块、看不清文字封面（按用户参考视频）。
+        .background {
+            ZStack {
+                Rectangle().fill(.ultraThinMaterial)
+                Color(light: .white, dark: .black).opacity(0.45)
+            }
+            .ignoresSafeArea(edges: .top)
+        }
     }
 
     private func segmentButton(_ title: String, _ p: BanyePage) -> some View {
