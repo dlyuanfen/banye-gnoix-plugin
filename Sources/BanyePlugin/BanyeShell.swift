@@ -20,7 +20,7 @@ public final class BanyePluginEntry: NSObject, GnoixPluginEntryPoint {
 @MainActor
 public final class BanyeModule: GnoixModule {
     public static var descriptor: GnoixModuleDescriptor {
-        GnoixModuleDescriptor(id: "banye", title: "半页", iconSystemName: "book.fill", order: 51, version: "1.2.0")
+        GnoixModuleDescriptor(id: "banye", title: "半页", iconSystemName: "book.fill", order: 51, version: "1.3.0")
     }
     public static var capabilities: Set<GnoixCapability> { [.backgroundAudio, .largeCache] }
     private var context: GnoixModuleContext?
@@ -140,7 +140,7 @@ struct BanyeRootView: View {
                 Image(systemName: "magnifyingglass")
                     .font(.system(size: 16, weight: .medium))
                     .frame(width: 40, height: 40)
-                    .background(Circle().fill(Color(.secondarySystemBackground)))
+                    .background(Circle().fill(Color(.secondarySystemBackground).opacity(0.55)))
             }
             .foregroundStyle(.primary)
             .accessibilityLabel("搜索")
@@ -150,7 +150,7 @@ struct BanyeRootView: View {
                 segmentButton("发现", .discover)
             }
             .padding(3)
-            .background(Capsule().fill(Color(.secondarySystemBackground)))
+            .background(Capsule().fill(Color(.secondarySystemBackground).opacity(0.55)))
             Spacer()
             HStack(spacing: 16) {
                 // 四格图标：书架列表模式选择（网格/列表切换），不是菜单
@@ -161,9 +161,6 @@ struct BanyeRootView: View {
                 .accessibilityLabel(chrome.shelfListMode ? "切换为网格" : "切换为列表")
                 // 三个点：选项菜单
                 Menu {
-                    Button { page = .shelf } label: { Label("书架", systemImage: "books.vertical") }
-                    Button { page = .discover } label: { Label("发现", systemImage: "sparkles") }
-                    Button { showSearch = true } label: { Label("搜索", systemImage: "magnifyingglass") }
                     Button { showSources = true } label: { Label("书源管理", systemImage: "square.stack.3d.up") }
                     Button {
                         page = .shelf
@@ -178,7 +175,7 @@ struct BanyeRootView: View {
             .foregroundStyle(.primary)
             .padding(.horizontal, 14)
             .frame(height: 40)
-            .background(Capsule().fill(Color(.secondarySystemBackground)))
+            .background(Capsule().fill(Color(.secondarySystemBackground).opacity(0.55)))
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 6)
@@ -187,7 +184,7 @@ struct BanyeRootView: View {
         .background {
             ZStack {
                 Rectangle().fill(.ultraThinMaterial)
-                Color(light: .white, dark: .black).opacity(0.45)
+                Color(light: .white, dark: .black).opacity(0.16)
             }
             .ignoresSafeArea(edges: .top)
         }

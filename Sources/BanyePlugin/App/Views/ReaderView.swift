@@ -123,44 +123,20 @@ struct ReaderView: View {
             )
             ZStack {
                 theme.background.ignoresSafeArea()
-                VStack(spacing: 12) {
-                    if !immersive {
-                    HStack {
-                        Text(chapters[safe: currentIndex]?.title ?? "正文")
-                            .lineLimit(1)
-                        Spacer()
-                        ReaderClock()
-                    }
-                    .font(.caption).foregroundStyle(theme.text.opacity(0.6))
-                    .frame(height: 20)
-                    .padding(.horizontal, scrollMode ? 0 : margin)
-                    }
-                    if scrollMode {
+                if scrollMode {
+                    VStack(spacing: 12) {
+                        if !immersive { pageHeader(margin: 0) }
                         scrollReader(layout: layout)
                             .frame(width: layout.width, height: layout.height)
-                    } else {
-                        page(layout: layout, screenWidth: geometry.size.width)
-                            .frame(width: geometry.size.width, height: layout.height)
+                        if !immersive { pageFooter(pageText: "已读 \(Int(scrollProgress * 100))%", margin: 0) }
                     }
-                    if !immersive {
-                    HStack {
-                        // 目录位置，不写成"第 N 章"：书源目录含卷末感言等非正文条目，
-                        // 位置序号与标题里的作品章号本就不同，并列显示会被误读为错位。
-                        Text("\(currentIndex + 1) / \(chapters.count)")
-                        Spacer()
-                        if scrollMode {
-                            Text("已读 \(Int(scrollProgress * 100))%")
-                        } else if let pages = reader.pagination {
-                            Text("\(reader.pageIndex + 1) / \(pages.ranges.count) 页")
-                        }
-                        ReaderBattery()
-                    }
-                    .font(.caption2).monospacedDigit()
-                    .foregroundStyle(theme.text.opacity(0.6)).frame(height: 16)
-                    .padding(.horizontal, scrollMode ? 0 : margin)
-                    }
+                    .padding(.horizontal, margin).padding(.vertical, 12)
+                } else {
+                    // 整页翻：页眉/正文/页脚是一整张全屏页一起滑动，无框架感
+                    page(layout: layout, screenWidth: geometry.size.width,
+                         screenHeight: geometry.size.height, margin: margin)
+                        .frame(width: geometry.size.width, height: geometry.size.height)
                 }
-                .padding(.horizontal, scrollMode ? margin : 0).padding(.vertical, 12)
                 // 阅读页调光：纯黑覆盖层压暗，不影响点击（allowsHitTesting false）
                 if dim > 0 {
                     Color.black.opacity(min(0.55, max(0, dim)))
@@ -346,7 +322,7 @@ struct ReaderView: View {
         }
     }
 
-    private func page(layout: PageLayout, screenWidth: Double) -> some View {
+    private func page(layout: PageLayout, screenWidth: Double, screenHeight: Double, margin: Double) -> some View {
         ZStack {
             if reader.isLoading {
                 ProgressView("正在加载正文…").tint(theme.text)
@@ -357,7 +333,7 @@ struct ReaderView: View {
                     Button("换源") { showSourceSwitch = true }.buttonStyle(.bordered)
                 }
             } else if let pages = reader.pagination {
-                renderedPage(pages, layout: layout, screenWidth: screenWidth)
+                renderedPage(pages, layout: layout, screenWidth: screenWidth, screenHeight: screenHeight, margin: margin)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -406,24 +382,61 @@ struct ReaderView: View {
         }
     }
 
-    private func renderedPage(_ pages: TextPagination, layout: PageLayout, screenWidth: Double) -> some View {
+    private func pageHeader(margin: Double) -> some View {
+        HStack {
+            Text(chapters[safe: currentIndex]?.title ?? "正文").lineLimit(1)
+            Spacer()
+            ReaderClock()
+        }
+        .font(.caption).foregroundStyle(theme.text.opacity(0.6))
+        .frame(height: 20)
+        .padding(.horizontal, margin)
+    }
+
+    private func pageFooter(pageText: String, margin: Double) -> some View {
+        HStack {
+            Text("\(currentIndex + 1) / \(chapters.count)")
+            Spacer()
+            Text(pageText)
+            ReaderBattery()
+        }
+        .font(.caption2).monospacedDigit()
+        .foregroundStyle(theme.text.opacity(0.6)).frame(height: 16)
+        .padding(.horizontal, margin)
+    }
+
+    /// 一整张全屏页：背景铺满整屏，页眉页脚随页一起翻动。
+    private func fullPageSheet<Content: View>(pageText: String, margin: Double,
+                                              @ViewBuilder content: () -> Content) -> some View {
+        VStack(spacing: 12) {
+            if !immersive { pageHeader(margin: margin) }
+            content()
+            if !immersive { pageFooter(pageText: pageText, margin: margin) }
+        }
+        .padding(.vertical, 12)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(theme.background)
+    }
+
+    private func renderedPage(_ pages: TextPagination, layout: PageLayout, screenWidth: Double, screenHeight: Double, margin: Double) -> some View {
         let pageNumber = reader.pageIndex
         let label = pages.text.isEmpty ? "本章暂无正文" : pages.text(at: pageNumber)
         let offset = reduceMotion ? 0 : settlingOffset ?? PageTurnGesture.offset(
             horizontal: dragTranslation.width, vertical: dragTranslation.height, width: screenWidth)
         let visual = ZStack {
             ForEach(-1...1, id: \.self) { relative in
-                Group {
+                fullPageSheet(pageText: "\(min(max(pageNumber + relative + 1, 1), pages.ranges.count)) / \(pages.ranges.count) 页",
+                              margin: margin) {
                     if pages.ranges.indices.contains(pageNumber + relative) {
                         pageContent(pages, page: pageNumber + relative)
+                            .frame(width: layout.width, height: layout.height)
                     } else {
                         Text(relative < 0 ? "上一章" : "下一章")
                             .font(.caption).foregroundStyle(theme.text.opacity(0.6))
+                            .frame(width: layout.width, height: layout.height)
                     }
                 }
-                .frame(width: layout.width, height: layout.height)
-                .frame(width: screenWidth, height: layout.height)
-                .background(theme.background)
+                .frame(width: screenWidth, height: screenHeight)
                 .clipped()
                 .zIndex(pageZIndex(relative: relative, offset: offset))
                 .offset(x: pageOffset(relative: relative, offset: offset, width: screenWidth))
@@ -727,9 +740,8 @@ struct ReaderView: View {
                         Button {
                             if tts.isSpeaking {
                                 tts.togglePause()
-                            } else if let text = reader.pagination?.text, !text.isEmpty {
-                                tts.speak(title: chapters[safe: currentIndex]?.title ?? book.name,
-                                          text: text)
+                            } else {
+                                startTTSFromCurrentPage()
                             }
                         } label: {
                             Label(tts.isSpeaking ? (tts.isPaused ? "继续" : "暂停") : "开始听书",
@@ -763,6 +775,38 @@ struct ReaderView: View {
             .navigationBarTitleDisplayMode(.inline)
         }
         .presentationDetents([.medium, .large])
+    }
+
+    /// 从当前阅读页开始听：取当前页起始偏移到本章末尾，
+    /// 听完自动续下一章（滚动模式按滚动进度估算起始偏移）。
+    private func startTTSFromCurrentPage() {
+        guard let pages = reader.pagination, !pages.text.isEmpty else { return }
+        let ns = pages.text as NSString
+        let start: Int
+        if scrollMode {
+            start = min(ns.length - 1, max(0, Int(scrollProgress * Double(ns.length))))
+        } else {
+            start = pages.ranges[safe: reader.pageIndex]?.location ?? 0
+        }
+        let text = ns.substring(from: start)
+        tts.onFinished = { continueTTSNextChapter() }
+        tts.speak(title: "", text: text)
+    }
+
+    private func continueTTSNextChapter() {
+        guard currentIndex < chapters.count - 1 else { return }
+        reader.goToChapter(currentIndex + 1)
+        Task {
+            for _ in 0..<50 {
+                try? await Task.sleep(nanoseconds: 200_000_000)
+                if let pages = reader.pagination, !pages.text.isEmpty, !reader.isLoading {
+                    tts.onFinished = { continueTTSNextChapter() }
+                    tts.speak(title: chapters[safe: currentIndex]?.title ?? book.name,
+                              text: pages.text)
+                    return
+                }
+            }
+        }
     }
 
     // MARK: - 设置面板

@@ -16,6 +16,15 @@ struct BookSourceView: View {
     @State private var toast: String?
     @State private var toastIsError = false
     @State private var debugSource: BookSource?
+    /// 验证结果：bookSourceUrl -> 可用/不可用（无记录=未验证）
+    @State private var validation: [String: Bool] = [:]
+    @State private var isValidating = false
+    @State private var validateDone = 0
+    @State private var validateTotal = 0
+    @State private var showDeleteInvalid = false
+    private var invalidSources: [BookSource] {
+        repo.sources.filter { validation[$0.bookSourceUrl] == false }
+    }
 
     private var filtered: [BookSource] {
         var list = repo.search(keyword: searchText)
@@ -60,6 +69,20 @@ struct BookSourceView: View {
                         if !repo.sources.isEmpty {
                             Divider()
                             Button {
+                                validateSources()
+                            } label: {
+                                Label(isValidating ? "验证中 \(validateDone)/\(validateTotal)" : "验证书源可用性",
+                                      systemImage: "checkmark.shield")
+                            }
+                            .disabled(isValidating)
+                            if !invalidSources.isEmpty {
+                                Button(role: .destructive) {
+                                    showDeleteInvalid = true
+                                } label: {
+                                    Label("删除不可用书源（\(invalidSources.count)）", systemImage: "trash")
+                                }
+                            }
+                            Button {
                                 repo.setEnabledForAll(true, in: filtered)
                                 toast = "已启用 \(filtered.count) 个书源"
                             } label: {
@@ -99,6 +122,32 @@ struct BookSourceView: View {
                 allowedContentTypes: [.json, .text, .plainText]
             ) { result in
                 handleFileImport(result)
+            }
+            .confirmationDialog("删除 \(invalidSources.count) 个不可用书源？",
+                                isPresented: $showDeleteInvalid, titleVisibility: .visible) {
+                Button("全选删除不可用书源", role: .destructive) {
+                    let targets = invalidSources
+                    for source in targets {
+                        repo.delete(source)
+                        validation[source.bookSourceUrl] = nil
+                    }
+                    toast = "已删除 \(targets.count) 个不可用书源"
+                }
+                Button("取消", role: .cancel) {}
+            } message: {
+                Text("验证时搜索无结果或请求失败的书源将被删除，此操作不可恢复。")
+            }
+            .overlay(alignment: .bottom) {
+                if isValidating {
+                    HStack(spacing: 8) {
+                        ProgressView().controlSize(.small)
+                        Text("正在验证书源 \(validateDone)/\(validateTotal)")
+                            .font(.subheadline)
+                    }
+                    .padding(.horizontal, 14).padding(.vertical, 10)
+                    .background(.regularMaterial, in: Capsule())
+                    .padding(.bottom, 16)
+                }
             }
             .toast($toast, isError: toastIsError)
         }
@@ -179,6 +228,10 @@ struct BookSourceView: View {
                     }
                     if !(source.exploreUrl ?? "").isEmpty {
                         Text("发现").chipStyle()
+                    }
+                    if let ok = validation[source.bookSourceUrl] {
+                        Text(ok ? "可用" : "不可用")
+                            .chipStyle(color: ok ? .green : .red)
                     }
                 }
             }
@@ -317,6 +370,63 @@ struct BookSourceView: View {
             }
         }
         .presentationDetents([.large])
+    }
+
+    // MARK: - 书源验证
+
+    /// 批量验证：对每个书源发一次搜索请求，有结果=可用，
+    /// 无结果/报错/超时=不可用。并发 6 个，单个超时 15 秒。
+    private func validateSources() {
+        let targets = filtered
+        guard !targets.isEmpty, !isValidating else { return }
+        isValidating = true
+        validateDone = 0
+        validateTotal = targets.count
+        Task {
+            await withTaskGroup(of: (String, Bool).self) { group in
+                var iterator = targets.makeIterator()
+                func addNext() {
+                    guard let source = iterator.next() else { return }
+                    group.addTask {
+                        (source.bookSourceUrl, await Self.checkSource(source))
+                    }
+                }
+                for _ in 0..<min(6, targets.count) { addNext() }
+                for await (url, ok) in group {
+                    validation[url] = ok
+                    validateDone += 1
+                    addNext()
+                }
+            }
+            isValidating = false
+            let bad = targets.filter { validation[$0.bookSourceUrl] == false }.count
+            toast = "验证完成：可用 \(targets.count - bad)，不可用 \(bad)"
+        }
+    }
+
+    private static func checkSource(_ source: BookSource) async -> Bool {
+        guard let searchUrl = source.searchUrl, !searchUrl.isEmpty else { return false }
+        return await withTaskGroup(of: Bool?.self) { group in
+            group.addTask {
+                do {
+                    let books = try await WebBook.search(source: source, key: "完美世界")
+                    return !books.isEmpty
+                } catch {
+                    return false
+                }
+            }
+            group.addTask {
+                try? await Task.sleep(nanoseconds: 15_000_000_000)
+                return nil
+            }
+            for await result in group {
+                if let result {
+                    group.cancelAll()
+                    return result
+                }
+            }
+            return false
+        }
     }
 
     // MARK: - 导入动作

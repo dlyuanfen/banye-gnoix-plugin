@@ -252,6 +252,7 @@ struct DiscoverView: View {
     @ViewBuilder
     private func content(_ list: BookList) -> some View {
         VStack(spacing: 0) {
+            Color.clear.frame(height: 56)
             sourceBar
             if currentSource != nil, !(currentSource?.exploreUrl ?? "").isEmpty {
                 exploreContent

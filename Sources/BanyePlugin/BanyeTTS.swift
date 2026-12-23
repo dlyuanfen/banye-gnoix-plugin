@@ -55,7 +55,10 @@ final class BanyeTTS: NSObject, ObservableObject, AVSpeechSynthesizerDelegate, A
     }
     /// 倍速：0.8 / 1.0 / 1.25 / 1.5 / 2.0
     @Published var speed: Double {
-        didSet { UserDefaults.standard.set(speed, forKey: "tts.speed") }
+        didSet {
+            UserDefaults.standard.set(speed, forKey: "tts.speed")
+            applySpeedImmediately()
+        }
     }
     static let speedOptions: [Double] = [0.8, 1.0, 1.25, 1.5, 2.0]
 
@@ -65,6 +68,12 @@ final class BanyeTTS: NSObject, ObservableObject, AVSpeechSynthesizerDelegate, A
     private var chunks: [String] = []
     private var chunkIndex = 0
     private var generation = 0
+    /// 全部听完回调（ReaderView 用来续下一章）
+    var onFinished: (() -> Void)?
+    private var systemChunks: [String] = []
+    private var systemIndex = 0
+    private var systemTitle = ""
+    private var restartingSystem = false
 
     var allSources: [TTSSource] { [TTSSource.baidu, TTSSource.system] + customSources }
     var selectedSource: TTSSource {
@@ -136,29 +145,43 @@ final class BanyeTTS: NSObject, ObservableObject, AVSpeechSynthesizerDelegate, A
     }
 
     private func speakWithSystem(title: String, body: String) {
-        let chunks = Self.splitChunks(body, limit: 800)
-        for (i, chunk) in chunks.enumerated() {
-            let u = AVSpeechUtterance(string: i == 0 ? "\(title)。\(chunk)" : chunk)
+        systemChunks = Self.splitChunks(body, limit: 800)
+        systemIndex = 0
+        systemTitle = title
+        enqueueSystem(from: 0, includeTitle: true)
+        isSpeaking = true
+        isPaused = false
+    }
+
+    private func enqueueSystem(from index: Int, includeTitle: Bool) {
+        for i in index..<systemChunks.count {
+            let text = (includeTitle && i == index && !systemTitle.isEmpty)
+                ? "\(systemTitle)。\(systemChunks[i])" : systemChunks[i]
+            let u = AVSpeechUtterance(string: text)
             u.voice = AVSpeechSynthesisVoice(language: "zh-CN")
             u.rate = min(AVSpeechUtteranceMaximumSpeechRate,
                          max(AVSpeechUtteranceMinimumSpeechRate,
                              AVSpeechUtteranceDefaultSpeechRate * Float(speed)))
             synth.speak(u)
         }
-        isSpeaking = true
-        isPaused = false
     }
 
-    /// 倍速 → 百度 spd 档位
-    private var baiduSpd: Int {
-        switch speed {
-        case ..<0.9: return 4
-        case ..<1.1: return 5
-        case ..<1.4: return 6
-        case ..<1.8: return 7
-        default: return 9
+    /// 倍速立即生效：链接型直接改播放 rate（百度请求 spd 固定档位，
+    /// 不再靠下一段请求才变速）；系统语音重排当前段起的队列。
+    private func applySpeedImmediately() {
+        if let player, isSpeaking {
+            player.rate = Float(speed)
+        } else if synth.isSpeaking || synth.isPaused {
+            restartingSystem = true
+            synth.stopSpeaking(at: .immediate)
+            enqueueSystem(from: systemIndex, includeTitle: false)
+            if isPaused { synth.pauseSpeaking(at: .immediate) }
+            restartingSystem = false
         }
     }
+
+    /// 百度请求固定 spd=5，倍速统一由播放 rate 实现，切换立即生效。
+    private var baiduSpd: Int { 5 }
 
     private func chunkURL(_ chunk: String) -> URL? {
         let encoded = chunk.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? chunk
@@ -174,6 +197,7 @@ final class BanyeTTS: NSObject, ObservableObject, AVSpeechSynthesizerDelegate, A
         guard chunkIndex < chunks.count else {
             isSpeaking = false
             isPaused = false
+            onFinished?()
             return
         }
         guard let url = chunkURL(chunks[chunkIndex]) else {
@@ -199,7 +223,7 @@ final class BanyeTTS: NSObject, ObservableObject, AVSpeechSynthesizerDelegate, A
                 let audio = try AVAudioPlayer(data: data)
                 audio.delegate = self
                 audio.enableRate = true
-                audio.rate = self.selectedSource.template.contains("{{speakSpeed}}") ? 1.0 : Float(self.speed)
+                audio.rate = Float(self.speed)
                 self.player = audio
                 audio.prepareToPlay()
                 if !audio.play() { self.fail("听书播放失败，请重试") }
@@ -228,7 +252,7 @@ final class BanyeTTS: NSObject, ObservableObject, AVSpeechSynthesizerDelegate, A
     func togglePause() {
         if let player {
             if isPaused {
-                player.rate = selectedSource.template.contains("{{speakSpeed}}") ? 1.0 : Float(speed)
+                player.rate = Float(speed)
                 player.play()
                 isPaused = false
             } else {
@@ -251,6 +275,8 @@ final class BanyeTTS: NSObject, ObservableObject, AVSpeechSynthesizerDelegate, A
         player = nil
         chunks = []
         chunkIndex = 0
+        systemChunks = []
+        systemIndex = 0
         isSpeaking = false
         isPaused = false
     }
@@ -278,7 +304,12 @@ final class BanyeTTS: NSObject, ObservableObject, AVSpeechSynthesizerDelegate, A
     nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer,
                                        didFinish utterance: AVSpeechUtterance) {
         Task { @MainActor in
-            if !synthesizer.isSpeaking { isSpeaking = false; isPaused = false }
+            guard !restartingSystem else { return }
+            systemIndex += 1
+            if !synthesizer.isSpeaking {
+                isSpeaking = false; isPaused = false
+                onFinished?()
+            }
         }
     }
 }
