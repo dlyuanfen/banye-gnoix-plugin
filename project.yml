@@ -82,3 +82,59 @@ targets:
         GENERATE_INFOPLIST_FILE: NO
     dependencies:
       - target: GnoixPluginKit
+  YueduApp:
+    type: application
+    platform: iOS
+    sources:
+      - path: Sources/BanyePlugin
+      - path: Sources/YueduApp
+      - path: Resources/BanyeResources
+        type: folder
+      - path: Resources/Licenses
+        type: folder
+    info:
+      path: Resources/AppInfo.plist
+      properties:
+        CFBundleDevelopmentRegion: zh_CN
+        CFBundleDisplayName: 阅读
+        CFBundleExecutable: YueduApp
+        CFBundleIdentifier: com.dlyuanfen.yuedu
+        CFBundleInfoDictionaryVersion: "6.0"
+        CFBundleName: 阅读
+        CFBundlePackageType: APPL
+        CFBundleShortVersionString: "1.4.2"
+        CFBundleVersion: "2"
+        LSRequiresIPhoneOS: true
+        MinimumOSVersion: "17.0"
+        UIDeviceFamily:
+          - 1
+          - 2
+        UIRequiredDeviceCapabilities:
+          - arm64
+        UIBackgroundModes:
+          - audio
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoads: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.dlyuanfen.yuedu
+        PRODUCT_NAME: YueduApp
+        SWIFT_VERSION: "5.0"
+        SWIFT_STRICT_CONCURRENCY: targeted
+        IPHONEOS_DEPLOYMENT_TARGET: "17.0"
+        SUPPORTED_PLATFORMS: iphoneos
+        ARCHS: arm64
+        ONLY_ACTIVE_ARCH: NO
+        CODE_SIGNING_ALLOWED: NO
+        CODE_SIGNING_REQUIRED: NO
+        INFOPLIST_FILE: Resources/AppInfo.plist
+        GENERATE_INFOPLIST_FILE: NO
+        TARGETED_DEVICE_FAMILY: "1,2"
+    dependencies:
+      - target: GnoixPluginKit
+        embed: true
