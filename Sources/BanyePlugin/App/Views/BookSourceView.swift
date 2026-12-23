@@ -22,6 +22,9 @@ struct BookSourceView: View {
     @State private var validateDone = 0
     @State private var validateTotal = 0
     @State private var showDeleteInvalid = false
+    @State private var validateTask: Task<Void, Never>?
+    @State private var validateDisableInvalid = true
+    @State private var validateBad = 0
     private var invalidSources: [BookSource] {
         repo.sources.filter { validation[$0.bookSourceUrl] == false }
     }
@@ -68,26 +71,51 @@ struct BookSourceView: View {
                         }
                         if !repo.sources.isEmpty {
                             Divider()
-                            Button {
-                                validateSources()
-                            } label: {
-                                Label(isValidating ? "验证中 \(validateDone)/\(validateTotal)" : "验证书源可用性",
-                                      systemImage: "checkmark.shield")
+                            if isValidating {
+                                Button(role: .destructive) {
+                                    validateTask?.cancel()
+                                } label: {
+                                    Label("停止检测（\(validateDone)/\(validateTotal)）", systemImage: "stop.circle")
+                                }
+                            } else {
+                                Button {
+                                    validateSources(disableInvalid: true)
+                                } label: {
+                                    Label("连通检测并禁用失效项", systemImage: "checkmark.shield")
+                                }
+                                Button {
+                                    validateSources(disableInvalid: false)
+                                } label: {
+                                    Label("仅检测不禁用", systemImage: "stethoscope")
+                                }
                             }
-                            .disabled(isValidating)
                             if !invalidSources.isEmpty {
                                 Button(role: .destructive) {
                                     showDeleteInvalid = true
                                 } label: {
-                                    Label("删除不可用书源（\(invalidSources.count)）", systemImage: "trash")
+                                    Label("删除已验证不可用（\(invalidSources.count)）", systemImage: "trash")
                                 }
                             }
                             Button {
-                                repo.setEnabledForAll(true, in: filtered)
-                                toast = "已启用 \(filtered.count) 个书源"
+                                let removed = repo.deleteDuplicates()
+                                toast = removed > 0 ? "已删除 \(removed) 个重复书源" : "没有重复书源"
                             } label: {
-                                Label("全部启用", systemImage: "checkmark.circle")
+                                Label("删除重复书源", systemImage: "doc.on.doc")
                             }
+                            Button {
+                                repo.setEnabledForAll(true, in: repo.sources)
+                                toast = "已启用全部 \(repo.sources.count) 个书源"
+                            } label: {
+                                Label("一键启用全部", systemImage: "checkmark.circle")
+                            }
+                            Button {
+                                validation = [:]
+                                SourceValidationStore.save(validation)
+                                toast = "检测标记已重置，下次检测全部重查"
+                            } label: {
+                                Label("重置检测标记", systemImage: "arrow.counterclockwise")
+                            }
+                            .disabled(isValidating)
                             Button {
                                 repo.setEnabledForAll(false, in: filtered)
                                 toast = "已停用 \(filtered.count) 个书源"
@@ -142,8 +170,10 @@ struct BookSourceView: View {
                 if isValidating {
                     HStack(spacing: 8) {
                         ProgressView().controlSize(.small)
-                        Text("正在验证书源 \(validateDone)/\(validateTotal)")
+                        Text("检测中 \(validateDone)/\(validateTotal)，失效 \(validateBad)")
                             .font(.subheadline)
+                        Button("停止") { validateTask?.cancel() }
+                            .font(.subheadline.weight(.semibold))
                     }
                     .padding(.horizontal, 14).padding(.vertical, 10)
                     .background(.regularMaterial, in: Capsule())
@@ -375,38 +405,57 @@ struct BookSourceView: View {
 
     // MARK: - 书源验证
 
-    /// 批量验证：对每个书源发一次搜索请求，有结果=可用，
-    /// 无结果/报错/超时=不可用。并发 24 个，单个上限 9 秒（请求超时 6 秒）。
-    private func validateSources() {
-        let targets = filtered
-        guard !targets.isEmpty, !isValidating else { return }
+    /// 增量检测：只查未检测过的，验证一个落盘一个；
+    /// 不可用立刻禁用（disableInvalid 时），随时可停止，
+    /// 停止后已验证不可用的可一键删除，再次检测跳过已检测。
+    private func validateSources(disableInvalid: Bool) {
+        let targets = filtered.filter { validation[$0.bookSourceUrl] == nil }
+        guard !isValidating else { return }
+        guard !targets.isEmpty else {
+            toast = "当前列表都已检测过，可重置检测标记后重查"
+            return
+        }
         isValidating = true
+        validateDisableInvalid = disableInvalid
         validateDone = 0
+        validateBad = 0
         validateTotal = targets.count
-        Task {
-            await withTaskGroup(of: (String, Bool).self) { group in
+        validateTask = Task {
+            await withTaskGroup(of: (String, Bool?).self) { group in
                 var iterator = targets.makeIterator()
                 func addNext() {
-                    guard let source = iterator.next() else { return }
+                    guard !Task.isCancelled, let source = iterator.next() else { return }
                     group.addTask {
                         (source.bookSourceUrl, await Self.checkSource(source))
                     }
                 }
                 for _ in 0..<min(24, targets.count) { addNext() }
                 for await (url, ok) in group {
-                    validation[url] = ok
-                    validateDone += 1
+                    if let ok {
+                        validation[url] = ok
+                        SourceValidationStore.save(validation)
+                        validateDone += 1
+                        if !ok {
+                            validateBad += 1
+                            if disableInvalid, let source = repo.source(for: url) {
+                                repo.setEnabled(false, for: source)
+                            }
+                        }
+                    }
                     addNext()
                 }
             }
-            SourceValidationStore.save(validation)
+            let stopped = Task.isCancelled
             isValidating = false
-            let bad = targets.filter { validation[$0.bookSourceUrl] == false }.count
-            toast = "验证完成：可用 \(targets.count - bad)，不可用 \(bad)"
+            validateTask = nil
+            toast = stopped
+                ? "已停止：检测 \(validateDone)/\(validateTotal)，不可用 \(validateBad)\(disableInvalid ? "（已禁用）" : "")，可删除已验证不可用"
+                : "检测完成：可用 \(validateDone - validateBad)，不可用 \(validateBad)\(disableInvalid ? "（已禁用）" : "")"
         }
     }
 
-    private static func checkSource(_ source: BookSource) async -> Bool {
+    /// nil = 被停止取消，不标记，下次检测继续查
+    private static func checkSource(_ source: BookSource) async -> Bool? {
         guard let searchUrl = source.searchUrl, !searchUrl.isEmpty else { return false }
         return await withTaskGroup(of: Bool?.self) { group in
             group.addTask {
@@ -414,20 +463,24 @@ struct BookSourceView: View {
                     let books = try await WebBook.search(source: source, key: "完美世界")
                     return !books.isEmpty
                 } catch {
-                    return false
+                    return Task.isCancelled ? nil : false
                 }
             }
             group.addTask {
                 try? await Task.sleep(nanoseconds: 9_000_000_000)
-                return nil
+                return Task.isCancelled ? nil : false
             }
             for await result in group {
+                if Task.isCancelled {
+                    group.cancelAll()
+                    return nil
+                }
                 if let result {
                     group.cancelAll()
                     return result
                 }
             }
-            return false
+            return Task.isCancelled ? nil : false
         }
     }
 

@@ -167,6 +167,24 @@ public final class BookSourceRepository: ObservableObject {
         setEnabled(!source.isEnabled, for: source)
     }
 
+    /// 删除重复书源（网址规范化后相同只留第一个），返回删除数
+    @discardableResult
+    public func deleteDuplicates() -> Int {
+        var seen = Set<String>()
+        var kept: [BookSource] = []
+        for source in sources {
+            var key = source.bookSourceUrl.trimmingCharacters(in: .whitespaces).lowercased()
+            while key.hasSuffix("/") { key.removeLast() }
+            if seen.insert(key).inserted { kept.append(source) }
+        }
+        let removed = sources.count - kept.count
+        if removed > 0 {
+            sources = kept
+            save()
+        }
+        return removed
+    }
+
     public func setEnabledForAll(_ enabled: Bool, in list: [BookSource]) {
         let urls = Set(list.map { $0.bookSourceUrl })
         for index in sources.indices where urls.contains(sources[index].bookSourceUrl) {
