@@ -7,6 +7,8 @@
 
 import Foundation
 
+typealias SSTag = Tag
+
 open class Tag: Hashable, @unchecked Sendable {
     // Removed duplicate == and hash(into:) to fix redeclaration errors
     

@@ -1157,7 +1157,7 @@ open class Token {
     
     final class StartTag: Tag {
         @usableFromInline
-        var resolvedTag: BanyePlugin.Tag? = nil
+        var resolvedTag: SSTag? = nil
         @usableFromInline
         var resolvedTagPreservesCase: Bool = false
         @usableFromInline
@@ -1179,21 +1179,21 @@ open class Token {
         }
 
         @inline(__always)
-        func resolveTag(_ settings: SSParseSettings, isSelfClosing: Bool) throws -> BanyePlugin.Tag {
+        func resolveTag(_ settings: SSParseSettings, isSelfClosing: Bool) throws -> SSTag {
             if let cached = resolvedTag,
                resolvedTagPreservesCase == settings.preservesTagCase(),
                resolvedTagIsSelfClosing == isSelfClosing {
                 return cached
             }
-            let resolved: BanyePlugin.Tag
+            let resolved: SSTag
             if settings.preservesTagCase() {
-                resolved = try BanyePlugin.Tag.valueOf(try name(), settings, isSelfClosing: isSelfClosing)
-            } else if let fastTag = BanyePlugin.Tag.valueOfTagId(tagId) {
+                resolved = try SSTag.valueOf(try name(), settings, isSelfClosing: isSelfClosing)
+            } else if let fastTag = SSTag.valueOfTagId(tagId) {
                 resolved = fastTag
             } else if let normalName = normalName() {
-                resolved = try BanyePlugin.Tag.valueOfNormalized(normalName, isSelfClosing: isSelfClosing)
+                resolved = try SSTag.valueOfNormalized(normalName, isSelfClosing: isSelfClosing)
             } else {
-                resolved = try BanyePlugin.Tag.valueOf(try name(), settings, isSelfClosing: isSelfClosing)
+                resolved = try SSTag.valueOf(try name(), settings, isSelfClosing: isSelfClosing)
             }
             resolvedTag = resolved
             resolvedTagPreservesCase = settings.preservesTagCase()
