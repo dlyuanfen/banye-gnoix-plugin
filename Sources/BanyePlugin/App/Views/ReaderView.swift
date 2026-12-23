@@ -209,17 +209,8 @@ struct ReaderView: View {
             }
         }
         .onChange(of: reader.pagination.map(ObjectIdentifier.init)) { _, _ in resetDrag() }
-        .confirmationDialog("正文操作", isPresented: $showCopyActions, titleVisibility: .hidden) {
-            Button("复制本页正文") { UIPasteboard.general.string = copyText }
-            Button("生成本页书签") { addBookmarkHere() }
-            Button("复制章节标题") {
-                UIPasteboard.general.string = chapters[safe: currentIndex]?.title ?? ""
-                reader.message = "已复制章节标题"
-            }
-            Button("复制书名") {
-                UIPasteboard.general.string = book.name
-                reader.message = "已复制书名"
-            }
+        .sheet(isPresented: $showCopyActions) {
+            selectTextSheet.presentationDetents([.large]).presentationDragIndicator(.visible)
         }
         .sheet(isPresented: $showSettings) { settingsSheet.presentationDetents([.large]).presentationDragIndicator(.visible) }
         .sheet(isPresented: $showTTS) { ttsSheet.presentationDetents([.large]).presentationDragIndicator(.visible) }
@@ -277,10 +268,14 @@ struct ReaderView: View {
                                 .font(Font(PageLayout.font(name: fontName, size: fontSize)))
                                 .lineSpacing(lineSpacing)
                                 .foregroundStyle(theme.text)
-                                .textSelection(.enabled)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .contentShape(Rectangle())
                                 .simultaneousGesture(TapGesture().onEnded { toggleControls() })
+                                .simultaneousGesture(LongPressGesture(minimumDuration: 0.45, maximumDistance: 8)
+                                    .onEnded { _ in
+                                        copyText = str
+                                        showCopyActions = true
+                                    })
                         case .image(let url):
                             AsyncImage(url: URL(string: url)) { phase in
                                 if let image = phase.image {
@@ -972,6 +967,69 @@ struct ReaderView: View {
     /// 当前章节+偏移是否已加书签
     private var currentBookmarked: Bool {
         shelf.hasBookmark(bookUrl: book.bookUrl, chapterIndex: currentIndex, position: reader.anchor)
+    }
+
+    /// 长按选字页：选中文字后菜单里点「过滤」加入过滤词。
+    private var selectTextSheet: some View {
+        NavigationStack {
+            VStack(spacing: 0) {
+                Text("长按选中要过滤的文字，在菜单里点「过滤」")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 8)
+                    .background(theme.background)
+                SelectableTextView(
+                    text: copyText,
+                    fontName: fontName,
+                    fontSize: fontSize,
+                    lineSpacing: lineSpacing,
+                    textColor: theme.text,
+                    background: theme.background
+                ) { selected in
+                    addFilterWords(selected)
+                }
+            }
+            .background(theme.background)
+            .navigationTitle("选中文字")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("复制本页") {
+                        UIPasteboard.general.string = copyText
+                        reader.message = "已复制本页正文"
+                    }
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("书签") { addBookmarkHere() }
+                }
+            }
+        }
+    }
+
+    /// 选中文字加入自定义过滤词（多行逐行加、去重），开启过滤并重载本章应用。
+    private func addFilterWords(_ selected: String) {
+        let lines = selected
+            .split(whereSeparator: { $0 == "\n" })
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }
+        guard !lines.isEmpty else { return }
+        var existing = filterWords
+            .split(whereSeparator: { $0 == "\n" })
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }
+        let added = lines.filter { !existing.contains($0) }
+        existing.append(contentsOf: added)
+        filterWords = existing.joined(separator: "\n")
+        filterEnabled = true
+        showCopyActions = false
+        reader.clearCache()
+        reader.retry()
+        let shown = added.first ?? lines[0]
+        reader.message = added.isEmpty
+            ? "过滤词已存在：\(shown.prefix(20))"
+            : "已添加过滤：\(shown.prefix(20))"
     }
 
     private func addBookmarkHere() {
