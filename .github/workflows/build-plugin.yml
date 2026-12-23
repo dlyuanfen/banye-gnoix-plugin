@@ -1,0 +1,48 @@
+name: Build Banye plugin
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: banye-gnoix-plugin
+      - uses: actions/checkout@v4
+        with:
+          repository: oilycn/Gnoix
+          path: Gnoix
+      - name: Install XcodeGen
+        run: brew install xcodegen
+      - name: Generate project
+        working-directory: banye-gnoix-plugin
+        run: xcodegen generate --spec project.yml
+      - name: Build framework
+        working-directory: banye-gnoix-plugin
+        run: |
+          xcodebuild -project BanyePlugin.xcodeproj -scheme BanyePlugin \
+            -configuration Release -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build/xcodebuild \
+            CODE_SIGNING_ALLOWED=NO build
+          ls -la build/xcodebuild/Build/Products/Release-iphoneos/BanyePlugin.framework
+      - name: Package gnoixplugin
+        working-directory: banye-gnoix-plugin
+        run: |
+          mkdir -p staging
+          cp -R build/xcodebuild/Build/Products/Release-iphoneos/BanyePlugin.framework staging/
+          cp manifest.json staging/
+          cd staging && zip -qry ../banye.gnoixplugin . && cd ..
+          ls -lh banye.gnoixplugin
+          unzip -l banye.gnoixplugin | head -30
+      - uses: actions/upload-artifact@v4
+        with:
+          name: banye-gnoixplugin
+          path: banye-gnoix-plugin/banye.gnoixplugin
+          if-no-files-found: error
+          retention-days: 30
