@@ -1233,6 +1233,15 @@ struct ReaderView: View {
             cursor = match.range.location + match.range.length
         }
         result += ns.substring(from: cursor)
+        // 正文文字足够时丢弃全部图片：防盗链占位图 URL 看不出特征，
+        // 会整页盖住文字（听书有声音、页面只有黄图）。纯图片章（文字很少）才保留图片。
+        let textOnly = result.replacingOccurrences(of: "\u{FFFC}", with: "")
+        let meaningful = textOnly.unicodeScalars.filter {
+            !CharacterSet.whitespacesAndNewlines.contains($0)
+        }.count
+        if meaningful >= 300 {
+            return (textOnly, [])
+        }
         return (result, anchors)
     }
 
