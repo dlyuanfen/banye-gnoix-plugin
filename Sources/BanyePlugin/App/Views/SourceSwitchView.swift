@@ -13,6 +13,7 @@ struct SourceSwitchView: View {
     @State private var loadingID: String?
     @State private var error: String?
     @State private var preview: SourcePreview?
+    @State private var visibleLimit = 100
     /// 换源搜索结果缓存（按书名|作者），切换后返回不重新搜索，点重新搜索才刷新
     private static var resultCache: [String: [AggregatedBook]] = [:]
     private var cacheKey: String { "\(book.name)|\(book.author)" }
@@ -81,7 +82,7 @@ struct SourceSwitchView: View {
                         Text("没有找到同名书。可到「书源」页导入或启用其他书源后重试。")
                             .font(.footnote).foregroundStyle(.secondary)
                     }
-                    ForEach(candidates) { candidate in
+                    ForEach(Array(candidates.prefix(visibleLimit))) { candidate in
                         Button { prepare(candidate) } label: {
                             HStack {
                                 VStack(alignment: .leading, spacing: 4) {
@@ -98,6 +99,10 @@ struct SourceSwitchView: View {
                             }
                         }
                         .disabled(loadingID != nil)
+                    }
+                    if candidates.count > visibleLimit {
+                        Button("显示更多（共 \(candidates.count) 个）") { visibleLimit += 100 }
+                            .onAppear { visibleLimit += 100 }
                     }
                 } header: { Text("其他书源 · \(candidates.count)") }
                   footer: { Text("点击书源可先检查目录和正文。切换后从对应章节开头继续阅读。") }

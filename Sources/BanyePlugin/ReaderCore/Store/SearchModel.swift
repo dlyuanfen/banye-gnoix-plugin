@@ -72,6 +72,12 @@ public final class SearchModel: ObservableObject {
     private var generation = UUID()
     /// 聚合索引：key 为 "书名|作者"
     private var index: [String: Int] = [:]
+    /// 未发布的聚合结果：合并只改这里，节流后才同步到 results，
+    /// 避免每源返回都全量排序+刷新列表（结果多时明显卡顿）
+    private var pending: [AggregatedBook] = []
+    private var pendingSearched = 0
+    private var pendingFailed = 0
+    private var lastFlush = Date.distantPast
 
     public init() {}
 
@@ -80,6 +86,9 @@ public final class SearchModel: ObservableObject {
         cancel()
         self.keyword = keyword
         self.results = results
+        pending = results
+        index = [:]
+        for (position, item) in results.enumerated() { index[item.id] = position }
         searchedCount = totalCount
     }
 
@@ -125,7 +134,11 @@ public final class SearchModel: ObservableObject {
 
         self.keyword = trimmed
         results = []
+        pending = []
         index = [:]
+        pendingSearched = 0
+        pendingFailed = 0
+        lastFlush = .distantPast
         searchedCount = 0
         failedCount = 0
         totalCount = ordered.count
@@ -161,12 +174,13 @@ public final class SearchModel: ObservableObject {
             while let (source, books) = await group.next() {
                 if Task.isCancelled || self.generation != generation { group.cancelAll(); break }
 
-                searchedCount += 1
+                pendingSearched += 1
                 if let books {
                     merge(books, from: source)
                 } else {
-                    failedCount += 1
+                    pendingFailed += 1
                 }
+                flushIfNeeded()
 
                 // 补充下一个任务，保持并发度
                 if let next = iterator.next() {
@@ -176,7 +190,7 @@ public final class SearchModel: ObservableObject {
                 }
             }
         }
-        if self.generation == generation { isSearching = false; task = nil }
+        if self.generation == generation { flush(); isSearching = false; task = nil }
     }
 
     /// 单书源搜索，失败返回 nil（不抛出，避免中断整个 group）。
@@ -206,21 +220,21 @@ public final class SearchModel: ObservableObject {
 
     /// 合并单书源结果到聚合列表
     private func merge(_ books: [SearchBook], from source: BookSource) {
-        for book in books {
+        for book in books.prefix(50) {
             // 过滤明显无效结果
             guard !book.name.isEmpty, !book.bookUrl.isEmpty else { continue }
             let key = "\(book.name)|\(book.author)"
 
             if let position = index[key] {
                 // 已有该书，追加书源（避免同书源重复）
-                if !results[position].origins.contains(where: { $0.origin == book.origin }) {
-                    results[position].origins.append(book)
+                if !pending[position].origins.contains(where: { $0.origin == book.origin }) {
+                    pending[position].origins.append(book)
                 }
                 // 补齐先前缺失的字段
-                if results[position].coverUrl == nil { results[position].coverUrl = book.coverUrl }
-                if results[position].intro == nil { results[position].intro = book.intro }
-                if results[position].latestChapterTitle == nil {
-                    results[position].latestChapterTitle = book.latestChapterTitle
+                if pending[position].coverUrl == nil { pending[position].coverUrl = book.coverUrl }
+                if pending[position].intro == nil { pending[position].intro = book.intro }
+                if pending[position].latestChapterTitle == nil {
+                    pending[position].latestChapterTitle = book.latestChapterTitle
                 }
             } else {
                 let aggregated = AggregatedBook(
@@ -233,34 +247,48 @@ public final class SearchModel: ObservableObject {
                     latestChapterTitle: book.latestChapterTitle,
                     origins: [book]
                 )
-                results.append(aggregated)
-                index[key] = results.count - 1
+                pending.append(aggregated)
+                index[key] = pending.count - 1
             }
         }
-        // 命中书源多的排前面（更可能是热门书 / 有效结果）
+    }
+
+    /// 节流发布：最多每 300ms 同步一次到 UI
+    private func flushIfNeeded() {
+        guard Date().timeIntervalSince(lastFlush) >= 0.3 else { return }
+        flush()
+    }
+
+    private func flush() {
+        lastFlush = Date()
+        searchedCount = pendingSearched
+        failedCount = pendingFailed
         sortResults()
+        results = pending
     }
 
     private func sortResults() {
-        // 保持索引与排序同步
+        let target = Self.normalize(keyword)
         let keywordLower = keyword.lowercased()
-        results.sort { lhs, rhs in
-            // 书名精确匹配置顶，其次书名包含关键词，其次作者包含
-            let lhsExact = Self.normalize(lhs.name) == Self.normalize(keyword)
-            let rhsExact = Self.normalize(rhs.name) == Self.normalize(keyword)
-            if lhsExact != rhsExact { return lhsExact }
-            let lhsNameHit = lhs.name.lowercased().contains(keywordLower)
-            let rhsNameHit = rhs.name.lowercased().contains(keywordLower)
-            if lhsNameHit != rhsNameHit { return lhsNameHit }
-            let lhsAuthorHit = lhs.author.lowercased().contains(keywordLower)
-            let rhsAuthorHit = rhs.author.lowercased().contains(keywordLower)
-            if lhsAuthorHit != rhsAuthorHit { return lhsAuthorHit }
-            // 其次按命中书源数
-            if lhs.sourceCount != rhs.sourceCount { return lhs.sourceCount > rhs.sourceCount }
+        // 预计算排序键，避免比较器里反复 normalize/lowercased
+        struct Key { let exact: Bool; let nameHit: Bool; let authorHit: Bool; let count: Int; let name: String }
+        let keys = pending.map { item in
+            Key(exact: Self.normalize(item.name) == target,
+                nameHit: item.name.lowercased().contains(keywordLower),
+                authorHit: item.author.lowercased().contains(keywordLower),
+                count: item.sourceCount, name: item.name)
+        }
+        let order = pending.indices.sorted { a, b in
+            let lhs = keys[a], rhs = keys[b]
+            if lhs.exact != rhs.exact { return lhs.exact }
+            if lhs.nameHit != rhs.nameHit { return lhs.nameHit }
+            if lhs.authorHit != rhs.authorHit { return lhs.authorHit }
+            if lhs.count != rhs.count { return lhs.count > rhs.count }
             return lhs.name < rhs.name
         }
+        pending = order.map { pending[$0] }
         index = [:]
-        for (position, item) in results.enumerated() {
+        for (position, item) in pending.enumerated() {
             index[item.id] = position
         }
     }

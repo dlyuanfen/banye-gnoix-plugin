@@ -19,6 +19,8 @@ struct SearchView: View {
     @AppStorage("search.history") private var historyRaw = ""
     /// 精确搜索：只显示书名与关键词完全一致的结果
     @AppStorage("search.precise") private var preciseOnly = false
+    /// 分页显示，避免上千条结果一次渲染卡顿
+    @State private var visibleLimit = 60
 
     private var history: [String] {
         historyRaw.split(separator: "\n").map(String.init).filter { !$0.isEmpty }
@@ -181,14 +183,24 @@ struct SearchView: View {
     // MARK: - 结果列表
 
     private var resultList: some View {
-        List(model.displayResults) { item in
-            Button {
-                openBook(item)
-            } label: {
-                resultRow(item)
+        List {
+            ForEach(Array(model.displayResults.prefix(visibleLimit))) { item in
+                Button {
+                    openBook(item)
+                } label: {
+                    resultRow(item)
+                }
+                .buttonStyle(.plain)
+                .listRowBackground(DS.card)
             }
-            .buttonStyle(.plain)
-            .listRowBackground(DS.card)
+            if model.displayResults.count > visibleLimit {
+                Button("显示更多（共 \(model.displayResults.count) 本）") {
+                    visibleLimit += 100
+                }
+                .font(.subheadline)
+                .listRowBackground(DS.card)
+                .onAppear { visibleLimit += 100 }
+            }
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
@@ -240,6 +252,7 @@ struct SearchView: View {
     private func startSearch(_ keyword: String) {
         let trimmed = keyword.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
+        visibleLimit = 60
         saveHistory(trimmed)
         model.preciseOnly = preciseOnly
         model.search(keyword: trimmed, sources: sourceRepo.enabledSources)
