@@ -24,7 +24,7 @@ public final class AnalyzeByXPath {
         } else {
             let text = String(describing: doc)
             if text.lowercased().hasPrefix("<?xml") {
-                self.root = try parse(text, "", Parser.xmlParser())
+                self.root = try parse(text, "", SSParser.xmlParser())
             } else {
                 self.root = try parse(text)
             }

@@ -1393,7 +1393,7 @@ public final class Entities: Sendable {
     }
     
     public static func unescape(string: [UInt8], strict: Bool) throws -> [UInt8] {
-        return try Parser.unescapeEntities(string, strict)
+        return try SSParser.unescapeEntities(string, strict)
     }
     
     /*

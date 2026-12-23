@@ -1115,9 +1115,9 @@ enum HtmlTreeBuilderState: String, HtmlTreeBuilderStateProtocol {
                                 break
                             }
 
-                            let replacement: Element = try Element(Tag.valueOf(node!.nodeNameUTF8(), ParseSettings.preserveCase), tb.getBaseUri())
+                            let replacement: Element = try Element(Tag.valueOf(node!.nodeNameUTF8(), SSParseSettings.preserveCase), tb.getBaseUri())
                             replacement.treeBuilder = tb
-                            // case will follow the original node (so honours ParseSettings)
+                            // case will follow the original node (so honours SSParseSettings)
                             try tb.replaceActiveFormattingElement(node!, replacement)
                             try tb.replaceOnStack(node!, replacement)
                             node = replacement

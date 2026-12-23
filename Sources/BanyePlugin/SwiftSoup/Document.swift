@@ -46,12 +46,12 @@ open class Document: Element {
      */
     public init(_ baseUri: [UInt8]) {
         _location = baseUri
-        super.init(try! Tag.valueOf(UTF8Arrays.hashRoot, ParseSettings.htmlDefault), baseUri)
+        super.init(try! Tag.valueOf(UTF8Arrays.hashRoot, SSParseSettings.htmlDefault), baseUri)
     }
     
     public init(_ baseUri: String) {
         _location = baseUri.utf8Array
-        super.init(try! Tag.valueOf(UTF8Arrays.hashRoot, ParseSettings.htmlDefault), _location)
+        super.init(try! Tag.valueOf(UTF8Arrays.hashRoot, SSParseSettings.htmlDefault), _location)
     }
 
 
@@ -142,7 +142,7 @@ open class Document: Element {
      - returns: new element
      */
     public func createElement(_ tagName: String) throws -> Element {
-        let el = try Element(Tag.valueOf(tagName.utf8Array, ParseSettings.preserveCase), self.getBaseUriUTF8())
+        let el = try Element(Tag.valueOf(tagName.utf8Array, SSParseSettings.preserveCase), self.getBaseUriUTF8())
         if let treeBuilder {
             el.treeBuilder = treeBuilder
         }

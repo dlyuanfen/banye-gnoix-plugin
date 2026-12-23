@@ -188,7 +188,7 @@ final class Tokeniser {
         return trackSourceRanges
     }
     
-    init(_ reader: CharacterReader, _ errors: ParseErrorList?, _ settings: ParseSettings? = nil) {
+    init(_ reader: CharacterReader, _ errors: ParseErrorList?, _ settings: SSParseSettings? = nil) {
         self.reader = reader
         self.errors = errors
         trackErrors = errors?.getMaxSize() ?? 0 > 0

@@ -666,7 +666,7 @@ open class Node: Equatable, Hashable {
         
         let context: Element? = parent() as? Element
         
-        let nodes: Array<Node> = try Parser.parseFragment(html, context, getBaseUriUTF8())
+        let nodes: Array<Node> = try SSParser.parseFragment(html, context, getBaseUriUTF8())
         try parentNode?.addChildren(index, nodes)
     }
     
@@ -675,7 +675,7 @@ open class Node: Equatable, Hashable {
         
         let context: Element? = parent() as? Element
         
-        let nodes: Array<Node> = try Parser.parseFragment(html, context, getBaseUriUTF8())
+        let nodes: Array<Node> = try SSParser.parseFragment(html, context, getBaseUriUTF8())
         try parentNode?.addChildren(index, nodes)
     }
     
@@ -714,7 +714,7 @@ open class Node: Equatable, Hashable {
         try Validate.notNull(obj: parentNode)
         
         let context: Element? = parent() as? Element
-        let nodes: Array<Node> = try Parser.parseFragment(html, context, getBaseUriUTF8())
+        let nodes: Array<Node> = try SSParser.parseFragment(html, context, getBaseUriUTF8())
         try parentNode?.addChildren(index, nodes)
     }
     
@@ -728,7 +728,7 @@ open class Node: Equatable, Hashable {
         try Validate.notEmpty(string: html.utf8Array)
         
         let context: Element? = parent() as? Element
-        var wrapChildren: Array<Node> = try Parser.parseFragment(html, context, getBaseUriUTF8())
+        var wrapChildren: Array<Node> = try SSParser.parseFragment(html, context, getBaseUriUTF8())
         let wrapNode: Node? = !wrapChildren.isEmpty ? wrapChildren[0] : nil
         if (wrapNode == nil || !(((wrapNode as? Element) != nil))) { // nothing to wrap with; noop
             return nil

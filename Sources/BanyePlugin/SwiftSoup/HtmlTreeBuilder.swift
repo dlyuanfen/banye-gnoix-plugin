@@ -69,23 +69,23 @@ class HtmlTreeBuilder: TreeBuilder {
         super.init()
     }
     
-    public override func defaultSettings() -> ParseSettings {
-        return ParseSettings.htmlDefault
+    public override func defaultSettings() -> SSParseSettings {
+        return SSParseSettings.htmlDefault
     }
 
     
-    override func parse(_ input: [UInt8], _ baseUri: [UInt8], _ errors: ParseErrorList, _ settings: ParseSettings) throws -> Document {
+    override func parse(_ input: [UInt8], _ baseUri: [UInt8], _ errors: ParseErrorList, _ settings: SSParseSettings) throws -> Document {
         _state = HtmlTreeBuilderState.Initial
         baseUriSetFromDoc = false
         return try super.parse(input, baseUri, errors, settings)
     }
 
-    override func initialiseParse(_ input: [UInt8], _ baseUri: [UInt8], _ errors: ParseErrorList, _ settings: ParseSettings) {
+    override func initialiseParse(_ input: [UInt8], _ baseUri: [UInt8], _ errors: ParseErrorList, _ settings: SSParseSettings) {
         super.initialiseParse(input, baseUri, errors, settings)
         resetStackTracking()
     }
 
-    func parseFragment(_ inputFragment: [UInt8], _ context: Element?, _ baseUri: [UInt8], _ errors: ParseErrorList, _ settings: ParseSettings) throws -> Array<Node> {
+    func parseFragment(_ inputFragment: [UInt8], _ context: Element?, _ baseUri: [UInt8], _ errors: ParseErrorList, _ settings: SSParseSettings) throws -> Array<Node> {
         // context may be null
         _state = HtmlTreeBuilderState.Initial
         initialiseParse(inputFragment, baseUri, errors, settings)

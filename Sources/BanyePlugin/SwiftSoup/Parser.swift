@@ -1,5 +1,5 @@
 //
-//  Parser.swift
+//  SSParser.swift
 //  SwifSoup
 //
 //  Created by Nabil Chatbi on 29/09/16.
@@ -11,16 +11,16 @@ import Foundation
  Parses HTML into a ``Document``. Generally best to use one of the more convenient parse methods
  in ``SwiftSoup``.
 */
-public class Parser {
+public class SSParser {
 	private static let DEFAULT_MAX_ERRORS: Int = 0 // by default, error tracking is disabled.
 
 	private var _treeBuilder: TreeBuilder
 	private var _maxErrors: Int = DEFAULT_MAX_ERRORS
 	private var _errors: ParseErrorList = ParseErrorList(16, 16)
-	private var _settings: ParseSettings
+	private var _settings: SSParseSettings
 
 	/**
-	 Create a new Parser, using the specified TreeBuilder
+	 Create a new SSParser, using the specified TreeBuilder
 	 - parameter treeBuilder: TreeBuilder to use to parse input into Documents.
 	*/
 	init(_ treeBuilder: TreeBuilder) {
@@ -57,7 +57,7 @@ public class Parser {
 	 - returns: this, for chaining
 	*/
 	@discardableResult
-	public func setTreeBuilder(_ treeBuilder: TreeBuilder) -> Parser {
+	public func setTreeBuilder(_ treeBuilder: TreeBuilder) -> SSParser {
 		self._treeBuilder = treeBuilder
 		return self
 	}
@@ -76,7 +76,7 @@ public class Parser {
 	 - returns: this, for chaining
 	*/
     @discardableResult
-	public func setTrackErrors(_ maxErrors: Int) -> Parser {
+	public func setTrackErrors(_ maxErrors: Int) -> SSParser {
 		self._maxErrors = maxErrors
 		return self
 	}
@@ -90,12 +90,12 @@ public class Parser {
 	}
 
 	@discardableResult
-	public func settings(_ settings: ParseSettings) -> Parser {
+	public func settings(_ settings: SSParseSettings) -> SSParser {
 		self._settings = settings
 		return self
 	}
 
-	public func settings() -> ParseSettings {
+	public func settings() -> SSParseSettings {
 		return _settings
 	}
 
@@ -140,14 +140,14 @@ public class Parser {
     public static func parse(_ baseUri: [UInt8],
                              withBytes provider: (_ parse: (UnsafeBufferPointer<UInt8>) throws -> Document) throws -> Document) rethrows -> Document {
         return try provider { buffer in
-            return try Parser.parse(buffer, baseUri)
+            return try SSParser.parse(buffer, baseUri)
         }
     }
 
     public static func parse(_ baseUri: [UInt8],
                              withBytesOwned provider: (_ parse: (UnsafeBufferPointer<UInt8>, AnyObject) throws -> Document) throws -> Document) rethrows -> Document {
         return try provider { buffer, owner in
-            return try Parser.parse(buffer, owner: owner, baseUri)
+            return try SSParser.parse(buffer, owner: owner, baseUri)
         }
     }
 
@@ -263,8 +263,8 @@ public class Parser {
 	 based on a knowledge of the semantics of the incoming tags.
 	 - returns: a new HTML parser.
 	*/
-	public static func htmlParser() -> Parser {
-		return Parser(HtmlTreeBuilder())
+	public static func htmlParser() -> SSParser {
+		return SSParser(HtmlTreeBuilder())
 	}
 
 	/**
@@ -272,7 +272,7 @@ public class Parser {
 	 rather creates a simple tree directly from the input.
 	 - returns: a new simple XML parser.
 	*/
-	public static func xmlParser() -> Parser {
-		return Parser(XmlTreeBuilder())
+	public static func xmlParser() -> SSParser {
+		return SSParser(XmlTreeBuilder())
 	}
 }

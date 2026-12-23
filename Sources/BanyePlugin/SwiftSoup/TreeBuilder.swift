@@ -15,7 +15,7 @@ public class TreeBuilder {
     public var baseUri: [UInt8] // current base uri, for creating new elements
     public var currentToken: Token? // currentToken is used only for error tracking.
     public var errors: ParseErrorList // null when not tracking errors
-    public var settings: ParseSettings
+    public var settings: SSParseSettings
     public var tracksSourceRanges: Bool = false
     public var tracksErrors: Bool = false
     @usableFromInline
@@ -29,7 +29,7 @@ public class TreeBuilder {
     var isBulkBuilding: Bool = false
     
     
-    public func defaultSettings() -> ParseSettings {preconditionFailure("This method must be overridden")}
+    public func defaultSettings() -> SSParseSettings {preconditionFailure("This method must be overridden")}
     
     public init() {
         doc =  Document([])
@@ -37,7 +37,7 @@ public class TreeBuilder {
         stack = Array<Element>()
         baseUri = []
         errors = ParseErrorList(0, 0)
-        settings = ParseSettings(false, false)
+        settings = SSParseSettings(false, false)
         tokeniser = Tokeniser(reader, nil, settings)
     }
     
@@ -51,7 +51,7 @@ public class TreeBuilder {
         isBulkBuilding = false
     }
     
-    public func initialiseParse(_ input: [UInt8], _ baseUri: [UInt8], _ errors: ParseErrorList, _ settings: ParseSettings) {
+    public func initialiseParse(_ input: [UInt8], _ baseUri: [UInt8], _ errors: ParseErrorList, _ settings: SSParseSettings) {
         doc = Document(baseUri)
         tracksSourceRanges = settings.tracksSourceRanges()
         if tracksSourceRanges {
@@ -76,7 +76,7 @@ public class TreeBuilder {
         pendingAttributeElements.removeAll(keepingCapacity: true)
     }
 
-    public func initialiseParse(_ input: UnsafeBufferPointer<UInt8>, owner: AnyObject?, _ baseUri: [UInt8], _ errors: ParseErrorList, _ settings: ParseSettings) {
+    public func initialiseParse(_ input: UnsafeBufferPointer<UInt8>, owner: AnyObject?, _ baseUri: [UInt8], _ errors: ParseErrorList, _ settings: SSParseSettings) {
         doc = Document(baseUri)
         tracksSourceRanges = settings.tracksSourceRanges()
         if tracksSourceRanges {
@@ -99,7 +99,7 @@ public class TreeBuilder {
     
     func parse(_ input: [UInt8], _ baseUri: [UInt8],
                _ errors: ParseErrorList,
-               _ settings: ParseSettings) throws -> Document {
+               _ settings: SSParseSettings) throws -> Document {
         // Associate builder for node-level checks
         doc.treeBuilder = self
         
@@ -120,7 +120,7 @@ public class TreeBuilder {
 
     func parse(_ input: UnsafeBufferPointer<UInt8>, owner: AnyObject?, _ baseUri: [UInt8],
                _ errors: ParseErrorList,
-               _ settings: ParseSettings) throws -> Document {
+               _ settings: SSParseSettings) throws -> Document {
         doc.treeBuilder = self
         beginBulkAppend()
         defer { endBulkAppend() }

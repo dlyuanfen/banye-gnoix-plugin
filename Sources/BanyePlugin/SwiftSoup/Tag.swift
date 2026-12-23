@@ -217,11 +217,11 @@ open class Tag: Hashable, @unchecked Sendable {
      - parameter settings: used to control tag name sensitivity
      - returns: The tag, either defined or new generic.
      */
-    public static func valueOf(_ tagName: String, _ settings: ParseSettings) throws -> Tag {
+    public static func valueOf(_ tagName: String, _ settings: SSParseSettings) throws -> Tag {
         return try valueOf(tagName.utf8Array, settings, isSelfClosing: false)
     }
     
-    public static func valueOf(_ tagName: [UInt8], _ settings: ParseSettings) throws -> Tag {
+    public static func valueOf(_ tagName: [UInt8], _ settings: SSParseSettings) throws -> Tag {
         return try valueOf(tagName, settings, isSelfClosing: false)
     }
 
@@ -349,7 +349,7 @@ open class Tag: Hashable, @unchecked Sendable {
     }
 
 
-    internal static func valueOf(_ tagName: [UInt8], _ settings: ParseSettings, isSelfClosing: Bool) throws -> Tag {
+    internal static func valueOf(_ tagName: [UInt8], _ settings: SSParseSettings, isSelfClosing: Bool) throws -> Tag {
         if let tag = Self.knownTags[tagName] {
             return tag
         }
@@ -417,7 +417,7 @@ open class Tag: Hashable, @unchecked Sendable {
     
     @inline(__always)
     public static func valueOf(_ tagName: [UInt8]) throws -> Tag {
-        return try valueOf(tagName, ParseSettings.preserveCase)
+        return try valueOf(tagName, SSParseSettings.preserveCase)
     }
 
     /**

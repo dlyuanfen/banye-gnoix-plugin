@@ -395,7 +395,7 @@ open class Element: Node {
      - parameter baseUri: the base URI of this element. It is acceptable for the base URI to be an empty
        string, but not `nil`.
      - parameter skipChildReserve: Whether to skip reserving space for children in advance.
-     - seealso: ``Tag/valueOf(_:_:)-(String,ParseSettings)``
+     - seealso: ``Tag/valueOf(_:_:)-(String,SSParseSettings)``
      */
     public convenience init(_ tag: Tag, _ baseUri: String, skipChildReserve: Bool = false) {
         self.init(tag, baseUri.utf8Array, skipChildReserve: skipChildReserve)
@@ -448,7 +448,7 @@ open class Element: Node {
     @discardableResult
     public func tagName(_ tagName: [UInt8]) throws -> Element {
         try Validate.notEmpty(string: tagName, msg: "Tag name must not be empty.")
-        _tag = try Tag.valueOf(tagName, ParseSettings.preserveCase) // preserve the requested tag case
+        _tag = try Tag.valueOf(tagName, SSParseSettings.preserveCase) // preserve the requested tag case
         markTagQueryIndexDirty()
         bumpTextMutationVersion()
         markSourceDirty()
@@ -957,7 +957,7 @@ open class Element: Node {
     @discardableResult
     @inline(__always)
     public func append(_ html: String) throws -> Element {
-        let nodes: Array<Node> = try Parser.parseFragment(html.utf8Array, self, getBaseUriUTF8())
+        let nodes: Array<Node> = try SSParser.parseFragment(html.utf8Array, self, getBaseUriUTF8())
         try addChildren(nodes)
         return self
     }
@@ -971,7 +971,7 @@ open class Element: Node {
     @discardableResult
     @inline(__always)
     public func prepend(_ html: String)throws->Element {
-        let nodes: Array<Node> = try Parser.parseFragment(html.utf8Array, self, getBaseUriUTF8())
+        let nodes: Array<Node> = try SSParser.parseFragment(html.utf8Array, self, getBaseUriUTF8())
         try addChildren(0, nodes)
         return self
     }

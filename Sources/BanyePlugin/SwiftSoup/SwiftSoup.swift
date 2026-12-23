@@ -19,9 +19,9 @@ import Foundation
 	*/
 	public func parse(_ html: String, _ baseUri: String) throws -> Document {
 		if looksLikeXml(html) {
-			return try Parser.xmlParser().parseInput(html, baseUri)
+			return try SSParser.xmlParser().parseInput(html, baseUri)
 		}
-		return try Parser.parse(html, baseUri)
+		return try SSParser.parse(html, baseUri)
 	}
 
 	/**
@@ -37,9 +37,9 @@ import Foundation
     public func parse(_ data: Data, _ baseUri: String) throws -> Document {
         let bytes = [UInt8](data)
         if looksLikeXml(bytes) {
-            return try Parser.xmlParser().parseInput(bytes, baseUri)
+            return try SSParser.xmlParser().parseInput(bytes, baseUri)
         }
-        return try Parser.parse(data, baseUri)
+        return try SSParser.parse(data, baseUri)
     }
 
     /**
@@ -51,7 +51,7 @@ import Foundation
      */
     public func parse(_ baseUri: String,
                       withBytes provider: (_ parse: (UnsafeBufferPointer<UInt8>) throws -> Document) throws -> Document) rethrows -> Document {
-        return try Parser.parse(baseUri, withBytes: provider)
+        return try SSParser.parse(baseUri, withBytes: provider)
     }
 
     /**
@@ -61,34 +61,34 @@ import Foundation
      - returns: sane HTML
      */
     public func parse(withBytes provider: (_ parse: (UnsafeBufferPointer<UInt8>) throws -> Document) throws -> Document) rethrows -> Document {
-        return try Parser.parse("", withBytes: provider)
+        return try SSParser.parse("", withBytes: provider)
     }
 
 	/**
-	 Parse HTML into a Document, using the provided Parser. You can provide an alternate parser, such as a simple XML
+	 Parse HTML into a Document, using the provided SSParser. You can provide an alternate parser, such as a simple XML
 	 (non-HTML) parser.
 	 
 	 - parameter html:    HTML to parse
 	 - parameter baseUri: The URL where the HTML was retrieved from. Used to resolve relative URLs to absolute URLs, that occur
 	   before the HTML declares a `<base href>` tag.
-	 - parameter parser: alternate parse (e.g. ``Parser/xmlParser()``) to use.
+	 - parameter parser: alternate parse (e.g. ``SSParser/xmlParser()``) to use.
 	 - returns: sane HTML
 	*/
-	public func parse(_ html: String, _ baseUri: String, _ parser: Parser) throws -> Document {
+	public func parse(_ html: String, _ baseUri: String, _ parser: SSParser) throws -> Document {
 		return try parser.parseInput(html, baseUri)
 	}
 
     /**
-	 Parse HTML into a Document, using the provided Parser. You can provide an alternate parser, such as a simple XML
+	 Parse HTML into a Document, using the provided SSParser. You can provide an alternate parser, such as a simple XML
 	 (non-HTML) parser.
 	 
 	 - parameter html:    HTML to parse
 	 - parameter baseUri: The URL where the HTML was retrieved from. Used to resolve relative URLs to absolute URLs, that occur
 	   before the HTML declares a `<base href>` tag.
-	 - parameter parser: alternate parser (e.g. ``Parser/xmlParser()``) to use.
+	 - parameter parser: alternate parser (e.g. ``SSParser/xmlParser()``) to use.
 	 - returns: sane HTML
      */
-    public func parse(_ html: [UInt8], _ baseUri: String, _ parser: Parser) throws -> Document {
+    public func parse(_ html: [UInt8], _ baseUri: String, _ parser: SSParser) throws -> Document {
         return try parser.parseInput(html, baseUri)
     }
 
@@ -125,7 +125,7 @@ import Foundation
      - returns: parsed XML document
      */
     public func parseXML(_ xml: String, _ baseUri: String) throws -> Document {
-        return try parse(xml, baseUri, Parser.xmlParser())
+        return try parse(xml, baseUri, SSParser.xmlParser())
     }
 
     /**
@@ -147,7 +147,7 @@ import Foundation
      - returns: parsed XML document
      */
     public func parseXML(_ data: Data, _ baseUri: String) throws -> Document {
-        return try Parser.xmlParser().parseInput([UInt8](data), baseUri)
+        return try SSParser.xmlParser().parseInput([UInt8](data), baseUri)
     }
 
     /**
@@ -176,10 +176,10 @@ import Foundation
      Fetch a URL as raw bytes and parse it using the provided parser.
 
      - parameter url: URL to fetch and parse
-     - parameter parser: alternate parser (e.g. ``Parser/xmlParser()``) to use.
+     - parameter parser: alternate parser (e.g. ``SSParser/xmlParser()``) to use.
      - returns: parsed document
      */
-    public func parse(_ url: URL, _ parser: Parser) throws -> Document {
+    public func parse(_ url: URL, _ parser: SSParser) throws -> Document {
         return try parser.parseInput([UInt8](Data(contentsOf: url)), url.absoluteString)
     }
 
@@ -194,7 +194,7 @@ import Foundation
      - returns: parsed HTML document
      */
     public func parseHTML(_ html: String, _ baseUri: String) throws -> Document {
-        return try Parser.parse(html, baseUri)
+        return try SSParser.parse(html, baseUri)
     }
 
     /**
@@ -216,7 +216,7 @@ import Foundation
      - returns: parsed HTML document
      */
     public func parseHTML(_ data: Data, _ baseUri: String) throws -> Document {
-        return try Parser.parse(data, baseUri)
+        return try SSParser.parse(data, baseUri)
     }
 
     /**
@@ -324,12 +324,12 @@ import Foundation
 //	@param charsetName (optional) character set of file contents. Set to {@code null} to determine from {@code http-equiv} meta tag, if
 //	present, or fall back to {@code UTF-8} (which is often safe to do).
 //	@param baseUri     The URL where the HTML was retrieved from, to resolve relative links against.
-//	@param parser alternate {@link Parser#xmlParser() parser} to use.
+//	@param parser alternate {@link SSParser#xmlParser() parser} to use.
 //	@return sane HTML
 //	
 //	@throws IOException if the file could not be found, or read, or if the charsetName is invalid.
 //	*/
-//	public static Document parse(InputStream in, String charsetName, String baseUri, Parser parser) throws IOException {
+//	public static Document parse(InputStream in, String charsetName, String baseUri, SSParser parser) throws IOException {
 //	return DataUtil.load(in, charsetName, baseUri, parser);
 //	}
 
@@ -342,7 +342,7 @@ import Foundation
 	 - seealso: ``Document/body()``
 	*/
 	public func parseBodyFragment(_ bodyHtml: String, _ baseUri: String) throws -> Document {
-		return try Parser.parseBodyFragment(bodyHtml, baseUri)
+		return try SSParser.parseBodyFragment(bodyHtml, baseUri)
 	}
 
 	/**
@@ -353,7 +353,7 @@ import Foundation
 	 - seealso: ``Document/body()``
 	*/
 	public func parseBodyFragment(_ bodyHtml: String) throws -> Document {
-		return try Parser.parseBodyFragment(bodyHtml, "")
+		return try SSParser.parseBodyFragment(bodyHtml, "")
 	}
 
 //	/**

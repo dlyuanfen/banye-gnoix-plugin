@@ -1179,7 +1179,7 @@ open class Token {
         }
 
         @inline(__always)
-        func resolveTag(_ settings: ParseSettings, isSelfClosing: Bool) throws -> Tag {
+        func resolveTag(_ settings: SSParseSettings, isSelfClosing: Bool) throws -> Tag {
             if let cached = resolvedTag,
                resolvedTagPreservesCase == settings.preservesTagCase(),
                resolvedTagIsSelfClosing == isSelfClosing {

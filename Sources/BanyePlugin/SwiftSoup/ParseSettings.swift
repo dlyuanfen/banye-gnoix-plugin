@@ -1,5 +1,5 @@
 //
-//  ParseSettings.swift
+//  SSParseSettings.swift
 //  SwiftSoup
 //
 //  Created by Nabil Chatbi on 14/10/16.
@@ -7,15 +7,15 @@
 
 import Foundation
 
-open class ParseSettings: @unchecked Sendable {
+open class SSParseSettings: @unchecked Sendable {
     /**
      * HTML default settings: both tag and attribute names are lower-cased during parsing.
      */
-    public static let htmlDefault: ParseSettings = ParseSettings(false, false)
+    public static let htmlDefault: SSParseSettings = SSParseSettings(false, false)
     /**
      * Preserve both tag and attribute case.
      */
-    public static let preserveCase: ParseSettings = ParseSettings(true, true)
+    public static let preserveCase: SSParseSettings = SSParseSettings(true, true)
 
     private let preserveTagCase: Bool
     private let preserveAttributeCase: Bool
@@ -33,7 +33,7 @@ open class ParseSettings: @unchecked Sendable {
     public init(_ tag: Bool, _ attribute: Bool) {
         preserveTagCase = tag
         preserveAttributeCase = attribute
-        trackSourceRanges = ParseSettings.defaultTrackSourceRanges
+        trackSourceRanges = SSParseSettings.defaultTrackSourceRanges
         trackAttributes = true
     }
 

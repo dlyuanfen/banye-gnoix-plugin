@@ -15,17 +15,17 @@ public final class AnalyzeByJSoup {
     private var element: Element
 
     public init(doc: Any) throws {
-        self.element = try Self.parse(doc)
+        self.element = try Self.parseDocument(doc)
     }
 
-    private static func parse(_ doc: Any) throws -> Element {
+    private static func parseDocument(_ doc: Any) throws -> Element {
         if let element = doc as? Element {
             return element
         }
         let text = String(describing: doc)
         // XML 文档使用 XML parser。
         if text.lowercased().hasPrefix("<?xml") {
-            return try parse(text, "", Parser.xmlParser())
+            return try parse(text, "", SSParser.xmlParser())
         }
         return try parse(text)
     }

@@ -13,7 +13,7 @@ import Foundation
  
  Usage example:
  ```swift
- let xmlDoc = parse(html, baseUrl, Parser.xmlParser())
+ let xmlDoc = parse(html, baseUrl, SSParser.xmlParser())
  ```
  */
 public class XmlTreeBuilder: TreeBuilder {
@@ -22,19 +22,19 @@ public class XmlTreeBuilder: TreeBuilder {
         super.init()
     }
     
-    public override func defaultSettings() -> ParseSettings {
-        return ParseSettings.preserveCase
+    public override func defaultSettings() -> SSParseSettings {
+        return SSParseSettings.preserveCase
     }
     
     public func parse(_ input: [UInt8], _ baseUri: [UInt8]) throws -> Document {
-        return try parse(input, baseUri, ParseErrorList.noTracking(), ParseSettings.preserveCase)
+        return try parse(input, baseUri, ParseErrorList.noTracking(), SSParseSettings.preserveCase)
     }
     
     public func parse(_ input: String, _ baseUri: String) throws -> Document {
-        return try parse(input.utf8Array, baseUri.utf8Array, ParseErrorList.noTracking(), ParseSettings.preserveCase)
+        return try parse(input.utf8Array, baseUri.utf8Array, ParseErrorList.noTracking(), SSParseSettings.preserveCase)
     }
     
-    override public func initialiseParse(_ input: [UInt8], _ baseUri: [UInt8], _ errors: ParseErrorList, _ settings: ParseSettings) {
+    override public func initialiseParse(_ input: [UInt8], _ baseUri: [UInt8], _ errors: ParseErrorList, _ settings: SSParseSettings) {
         super.initialiseParse(input, baseUri, errors, settings)
         stack.append(doc) // place the document onto the stack. differs from HtmlTreeBuilder (not on stack)
         doc.outputSettings().syntax(syntax: OutputSettings.Syntax.xml)
@@ -117,7 +117,7 @@ public class XmlTreeBuilder: TreeBuilder {
                                   // so we do a bit of a hack and parse the data as an element to pull the attributes out
             let data: String = comment.getData()
             if (data.count > 1 && (data.startsWith("!") || data.startsWith("?"))) {
-                let doc: Document = try parse("<" + data.substring(1, data.count - 2) + ">", String(decoding: baseUri, as: UTF8.self), Parser.xmlParser())
+                let doc: Document = try parse("<" + data.substring(1, data.count - 2) + ">", String(decoding: baseUri, as: UTF8.self), SSParser.xmlParser())
                 let el: Element = doc.child(0)
                 insert = XmlDeclaration(settings.normalizeTag(el.tagNameUTF8()), comment.getBaseUriUTF8(), data.startsWith("!"))
                 insert.getAttributes()?.addAll(incoming: el.getAttributes())
@@ -185,7 +185,7 @@ public class XmlTreeBuilder: TreeBuilder {
         }
     }
     
-    func parseFragment(_ inputFragment: [UInt8], _ baseUri: [UInt8], _ errors: ParseErrorList, _ settings: ParseSettings) throws -> Array<Node> {
+    func parseFragment(_ inputFragment: [UInt8], _ baseUri: [UInt8], _ errors: ParseErrorList, _ settings: SSParseSettings) throws -> Array<Node> {
         initialiseParse(inputFragment, baseUri, errors, settings)
         try runParser()
         return doc.getChildNodes()
