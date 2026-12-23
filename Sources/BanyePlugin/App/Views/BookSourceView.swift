@@ -37,6 +37,7 @@ struct BookSourceView: View {
         return list
     }
 
+    @Environment(\.dismiss) private var dismiss
     var body: some View {
         NavigationStack {
             Group {
@@ -53,6 +54,7 @@ struct BookSourceView: View {
                 }
             }
             .background(AppBackground())
+            .edgeSwipeBack { dismiss() }
             .navigationTitle("书源")
             .navigationBarTitleDisplayMode(.inline)
             .searchable(text: $searchText, prompt: "搜索书源名称 / 网址")

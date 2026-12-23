@@ -50,7 +50,7 @@ targets:
         CFBundleInfoDictionaryVersion: "6.0"
         CFBundleName: BanyePlugin
         CFBundlePackageType: FMWK
-        CFBundleShortVersionString: "1.4.4"
+        CFBundleShortVersionString: "1.4.5"
         CFBundleSupportedPlatforms:
           - iPhoneOS
         CFBundleVersion: "2"
@@ -102,7 +102,7 @@ targets:
         CFBundleInfoDictionaryVersion: "6.0"
         CFBundleName: 阅读
         CFBundlePackageType: APPL
-        CFBundleShortVersionString: "1.4.4"
+        CFBundleShortVersionString: "1.4.5"
         CFBundleVersion: "2"
         LSRequiresIPhoneOS: true
         MinimumOSVersion: "17.0"

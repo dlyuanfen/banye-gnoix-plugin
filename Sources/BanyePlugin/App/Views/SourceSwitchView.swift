@@ -102,6 +102,7 @@ struct SourceSwitchView: View {
                 } header: { Text("其他书源 · \(candidates.count)") }
                   footer: { Text("点击书源可先检查目录和正文。切换后从对应章节开头继续阅读。") }
             }
+            .edgeSwipeBack { dismiss() }
             .navigationTitle("换源")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

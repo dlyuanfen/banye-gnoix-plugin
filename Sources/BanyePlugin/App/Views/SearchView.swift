@@ -2,6 +2,7 @@ import SwiftUI
 
 /// 搜索页：多书源并发聚合搜索，边搜边出结果。
 struct SearchView: View {
+    @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var sourceRepo: BookSourceRepository
     @EnvironmentObject private var shelf: BookshelfRepository
     @StateObject private var model = SearchModel()
@@ -66,6 +67,7 @@ struct SearchView: View {
                     .environmentObject(BookshelfRepository.shared)
                     .environmentObject(DownloadManager.shared)
             }
+            .edgeSwipeBack { if let onBack { onBack() } else { dismiss() } }
             .toast($toast)
             // 支持 yuedu://search?q=关键词 深链直达搜索，
             // 便于从外部跳转，也让「输入中文关键词」这条路径可被自动化验证。

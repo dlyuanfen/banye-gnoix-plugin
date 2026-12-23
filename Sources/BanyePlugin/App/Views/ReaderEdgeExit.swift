@@ -95,3 +95,10 @@ struct ReaderEdgeExit: UIViewRepresentable {
         }
     }
 }
+
+extension View {
+    /// 左侧边缘右滑退出本级（搜索/详情/设置等独立页面）。
+    func edgeSwipeBack(_ action: @escaping () -> Void) -> some View {
+        background(ReaderEdgeExit(enabled: true, onExit: action))
+    }
+}

@@ -105,6 +105,7 @@ struct BookDetailView: View {
             .presentationDetents([.large])
             .presentationDragIndicator(.visible)
         }
+        .edgeSwipeBack { dismiss() }
         .toast($toast)
     }
 

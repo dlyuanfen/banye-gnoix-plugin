@@ -30,6 +30,7 @@ struct SettingsView: View {
 
     private var theme: ReadTheme { ReadTheme.theme(for: themeId) }
 
+    @Environment(\.dismiss) private var dismiss
     var body: some View {
         NavigationStack {
             Form {
@@ -40,6 +41,7 @@ struct SettingsView: View {
                 backupSection
                 aboutSection
             }
+            .edgeSwipeBack { dismiss() }
             .navigationTitle("设置")
             .navigationBarTitleDisplayMode(.inline)
             .task { await recalcCache() }

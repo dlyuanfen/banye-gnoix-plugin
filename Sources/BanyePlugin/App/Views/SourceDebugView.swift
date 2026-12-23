@@ -47,6 +47,7 @@ struct SourceDebugView: View {
                     }
                 }
             }
+            .edgeSwipeBack { dismiss() }
             .navigationTitle("书源调试")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
