@@ -15,10 +15,10 @@ final class ImageStore: ObservableObject {
     }
 
     /// 预加载一批图片 URL；已在缓存或加载中会跳过。
-    func load(urls: [String]) {
+    func load(urls: [String], referer: String? = nil) {
         for url in urls where cache.object(forKey: url as NSString) == nil && inflight[url] == nil {
             inflight[url] = Task { [weak self] in
-                guard let image = await Self.download(url) else { return }
+                guard let image = await Self.download(url, referer: referer) else { return }
                 guard let self, !Task.isCancelled else { return }
                 self.cache.setObject(image, forKey: url as NSString)
                 self.inflight[url] = nil
@@ -27,14 +27,17 @@ final class ImageStore: ObservableObject {
         }
     }
 
-    private static func download(_ url: String) async -> UIImage? {
+    private static func download(_ url: String, referer: String? = nil) async -> UIImage? {
         guard let url = URL(string: url) else { return nil }
         var request = URLRequest(url: url)
         request.timeoutInterval = 20
         request.setValue("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15", forHTTPHeaderField: "User-Agent")
+        if let referer, !referer.isEmpty {
+            request.setValue(referer, forHTTPHeaderField: "Referer")
+        }
         do {
             let (data, response) = try await URLSession.shared.data(for: request)
-            guard (response as? HTTPURLResponse)?.statusCode == 200, let image = UIImage(data: data) else {
+            guard (response as? HTTPURLResponse)?.statusCode == 200, let image = UIImage(data: data), image.size.width > 8, image.size.height > 8 else {
                 return nil
             }
             return image

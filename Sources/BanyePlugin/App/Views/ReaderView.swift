@@ -259,7 +259,7 @@ struct ReaderView: View {
                         case .image(let url):
                             AsyncImage(url: URL(string: url)) { phase in
                                 if let image = phase.image {
-                                    image.resizable().scaledToFit()
+                                    image.resizable().scaledToFit().frame(maxHeight: 320)
                                 } else {
                                     ZStack {
                                         theme.background.opacity(0.6)
@@ -369,7 +369,7 @@ struct ReaderView: View {
     @ViewBuilder
     private func pageContent(_ pages: TextPagination, page: Int) -> some View {
         if pages.text.isEmpty {
-            Text("本章暂无正文").foregroundStyle(theme.text.opacity(0.6))
+            Text("本章暂无正文（源站返回占位图），请换源").foregroundStyle(theme.text.opacity(0.6))
         } else {
             TextPageView(
                 pagination: pages, page: page, color: theme.text, background: theme.background,
@@ -1216,11 +1216,16 @@ struct ReaderView: View {
                     of: #"^src\s*=\s*"|"$"#, with: "", options: .regularExpression
                 )
             }
+            // 过滤防盗链/占位图：不留占位符，避免整页黄色禁止图
+            let lower = url.lowercased()
+            let junk = ["placeholder","noimage","no-image","nopic","no-pic","forbidden","403","loading","blank","spacer","pixel","defaultcover","default-cover","errorpic","notfound","not-found","anti","盗链","禁止"]
+            if url.isEmpty || junk.contains(where: { lower.contains($0) }) {
+                cursor = match.range.location + match.range.length
+                continue
+            }
             let offset = (result as NSString).length
             result += placeholder as String
-            if !url.isEmpty {
-                anchors.append(ImageAnchor(offset: offset, url: url))
-            }
+            anchors.append(ImageAnchor(offset: offset, url: url))
             cursor = match.range.location + match.range.length
         }
         result += ns.substring(from: cursor)
@@ -1288,7 +1293,7 @@ struct ReaderView: View {
                 return (text: text, anchors: images.anchors)
             }.value
             reader.setImageAnchors(parsed.anchors, forChapter: index)
-            imageStore.load(urls: parsed.anchors.map(\.url))
+            imageStore.load(urls: parsed.anchors.map(\.url), referer: base)
             return parsed.text
         }, onProgress: { [progressThrottle] index, position in
             // 翻页路径节流：进度写盘+书架重绘每页都做是卡顿来源，
