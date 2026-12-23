@@ -11,6 +11,8 @@ struct BookshelfView: View {
     var onDiscover: () -> Void = {}
     @ObservedObject private var chrome = BanyeChromeState.shared
     @State private var selectedBook: Book?
+    @State private var reading: ShelfReading?
+    @State private var isOpening = false
     @State private var toast: String?
     @State private var showImporter = false
     @State private var isImporting = false
@@ -28,6 +30,13 @@ struct BookshelfView: View {
             }
             .background(AppBackground())
             .navigationBarHidden(true)
+            .fullScreenCover(item: $reading) { target in
+                ReaderHostView(book: target.book, chapters: target.chapters,
+                               startIndex: target.index, startPosition: target.position) { _, _ in }
+                    .environmentObject(BookSourceRepository.shared)
+                    .environmentObject(BookshelfRepository.shared)
+                    .environmentObject(DownloadManager.shared)
+            }
             .sheet(item: $selectedBook) { book in
                 BookDetailView(book: book)
                     .environmentObject(BookSourceRepository.shared)
@@ -49,8 +58,8 @@ struct BookshelfView: View {
                 handleImport(result)
             }
             .overlay(alignment: .top) {
-                if isImporting {
-                    ProgressView("正在导入…")
+                if isImporting || isOpening {
+                    ProgressView(isOpening ? "正在打开…" : "正在导入…")
                         .padding(12)
                         .background(.regularMaterial, in: Capsule())
                         .padding(.top, 8)
@@ -104,7 +113,7 @@ struct BookshelfView: View {
                 LazyVGrid(columns: Array(repeating: GridItem(.fixed(width), spacing: spacing), count: 3),
                           spacing: 22) {
                     ForEach(shelf.books) { item in
-                        Button { selectedBook = item.book } label: {
+                        Button { openReading(item.book) } label: {
                             gridCell(item, width: width)
                         }
                         .buttonStyle(.plain)
@@ -122,7 +131,7 @@ struct BookshelfView: View {
         ScrollView {
             LazyVStack(spacing: 0) {
                 ForEach(shelf.books) { item in
-                    Button { selectedBook = item.book } label: {
+                    Button { openReading(item.book) } label: {
                         HStack(spacing: 14) {
                             BookCover(url: item.book.displayCover, width: 52, height: 73,
                                       fallbackText: item.book.name)
@@ -197,6 +206,36 @@ struct BookshelfView: View {
         } label: { Label("移出书架", systemImage: "trash") }
     }
 
+    /// 书架点书直接进阅读（续上次进度），详情从阅读页右上角菜单进。
+    private func openReading(_ book: Book) {
+        guard !isOpening else { return }
+        isOpening = true
+        Task {
+            defer { isOpening = false }
+            var detail = book
+            var chapters = shelf.loadChapters(for: book.bookUrl)
+            if chapters.isEmpty {
+                guard let source = sourceRepo.source(for: book.origin) else {
+                    toast = "找不到对应书源，且没有本地目录缓存"
+                    return
+                }
+                do {
+                    detail = try await WebBook.bookInfo(source: source, book: detail)
+                    chapters = try await WebBook.chapterList(source: source, book: detail)
+                } catch {
+                    toast = "目录加载失败：\(error.localizedDescription)"
+                    return
+                }
+            }
+            guard let position = shelf.beginReading(book: detail, chapters: chapters) else {
+                toast = "这本书还没有可阅读的章节"
+                return
+            }
+            reading = ShelfReading(book: detail, chapters: chapters,
+                                   index: position.chapter, position: position.offset)
+        }
+    }
+
     private func handleImport(_ result: Result<[URL], Error>) {
         guard case .success(let urls) = result, let url = urls.first else { return }
         isImporting = true
@@ -210,4 +249,14 @@ struct BookshelfView: View {
             }
         }
     }
+}
+
+
+/// 书架直达阅读目标，用于 fullScreenCover(item:)
+private struct ShelfReading: Identifiable {
+    let book: Book
+    let chapters: [BookChapter]
+    let index: Int
+    let position: Int
+    var id: String { book.bookUrl }
 }

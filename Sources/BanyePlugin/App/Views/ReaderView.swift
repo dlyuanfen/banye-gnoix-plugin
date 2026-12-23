@@ -73,6 +73,7 @@ struct ReaderView: View {
     @StateObject private var imageStore = ImageStore()
     @State private var showControls = false
     @State private var showSettings = false
+    @State private var showBookDetail = false
     @State private var showCatalog = false
     @State private var showSourceSwitch = false
     @State private var showTTS = false
@@ -213,6 +214,13 @@ struct ReaderView: View {
             selectTextSheet.presentationDetents([.large]).presentationDragIndicator(.visible)
         }
         .sheet(isPresented: $showSettings) { settingsSheet.presentationDetents([.large]).presentationDragIndicator(.visible) }
+        .sheet(isPresented: $showBookDetail) {
+            BookDetailView(book: book)
+                .environmentObject(BookSourceRepository.shared)
+                .environmentObject(BookshelfRepository.shared)
+                .environmentObject(DownloadManager.shared)
+                .presentationDetents([.large]).presentationDragIndicator(.visible)
+        }
         .sheet(isPresented: $showTTS) { ttsSheet.presentationDetents([.large]).presentationDragIndicator(.visible) }
         .sheet(isPresented: $showCatalog) { catalogSheet.presentationDetents([.large]).presentationDragIndicator(.visible) }
         .sheet(isPresented: $showBookmarks) { bookmarksSheet.presentationDetents([.large]).presentationDragIndicator(.visible) }
@@ -590,6 +598,7 @@ struct ReaderView: View {
             .foregroundStyle(.primary)
             .accessibilityIdentifier("reader.changeSource")
             Menu {
+                Button { showBookDetail = true } label: { Label("书籍详情", systemImage: "info.circle") }
                 Button { showBookmarks = true } label: { Label("书签", systemImage: "bookmark") }
                 Button { toggleDownload() } label: {
                     Label(downloadingThis ? "停止下载" : "下载整本",
