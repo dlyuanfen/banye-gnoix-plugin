@@ -620,7 +620,7 @@ struct ReaderView: View {
         }
     }
 
-    /// 顶栏（白色背景）：左返回+书名，右···（详情/书签/复制/缓存/换源）
+    /// 顶栏（白色背景）：左返回+书名，右换源胶囊 + ···（详情/书签/复制/缓存）
     private var topBar: some View {
         HStack(spacing: DS.Spacing.lg) {
             Button { shelf.flush(); dismiss() } label: {
@@ -630,6 +630,11 @@ struct ReaderView: View {
                 }
             }.accessibilityLabel("退出阅读")
             Spacer()
+            Button { showSourceSwitch = true } label: {
+                Text("换源").font(.subheadline.weight(.medium))
+                    .padding(.horizontal, 12).padding(.vertical, 6)
+                    .background(Color.black.opacity(0.06), in: Capsule())
+            }.accessibilityLabel("换源")
             Menu {
                 Button { showBookDetail = true } label: { Label("书籍详情", systemImage: "info.circle") }
                 Button { showBookmarks = true } label: { Label("书签列表", systemImage: "bookmark") }
@@ -649,9 +654,6 @@ struct ReaderView: View {
                         Button("缓存后 100 章") { startCache(count: 100) }
                         Button("缓存全部") { startCache(count: nil) }
                     } label: { Label("缓存", systemImage: "arrow.down.to.line") }
-                }
-                Button { showSourceSwitch = true } label: {
-                    Label("换源", systemImage: "arrow.triangle.2.circlepath")
                 }
             } label: {
                 Image(systemName: "ellipsis").font(.system(size: 19, weight: .medium))
