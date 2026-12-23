@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// 设置页：聚合缓存管理、阅读默认排版、启动行为与关于信息。
 ///
@@ -21,6 +22,11 @@ struct SettingsView: View {
     @State private var isCalculating = false
     @State private var showClearConfirm = false
     @State private var toast: String?
+    @State private var exportDocument: BackupDocument?
+    @State private var showExporter = false
+    @State private var showImporter = false
+    @State private var pendingImport: Data?
+    @State private var showImportConfirm = false
 
     private var theme: ReadTheme { ReadTheme.theme(for: themeId) }
 
@@ -31,12 +37,41 @@ struct SettingsView: View {
                 startupSection
                 storageSection
                 sourceSection
+                backupSection
                 aboutSection
             }
             .navigationTitle("设置")
             .navigationBarTitleDisplayMode(.inline)
             .task { await recalcCache() }
             .toast($toast)
+            .fileExporter(isPresented: $showExporter, document: exportDocument,
+                          contentType: .json, defaultFilename: "阅读备份.json") { result in
+                if case .success = result { toast = "备份已导出" }
+            }
+            .fileImporter(isPresented: $showImporter, allowedContentTypes: [.json]) { result in
+                guard case .success(let url) = result else { return }
+                let scoped = url.startAccessingSecurityScopedResource()
+                defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+                guard let data = try? Data(contentsOf: url) else {
+                    toast = "备份文件读取失败"
+                    return
+                }
+                pendingImport = data
+                showImportConfirm = true
+            }
+            .confirmationDialog("导入备份将覆盖当前设置、书源和书架，继续？",
+                                isPresented: $showImportConfirm, titleVisibility: .visible) {
+                Button("导入并覆盖", role: .destructive) {
+                    if let data = pendingImport,
+                       let summary = BackupManager.restore(data, shelf: shelf, sourceRepo: sourceRepo) {
+                        toast = summary
+                    } else {
+                        toast = "备份格式不对，导入失败"
+                    }
+                    pendingImport = nil
+                }
+                Button("取消", role: .cancel) { pendingImport = nil }
+            }
             .confirmationDialog(
                 "清除全部缓存？",
                 isPresented: $showClearConfirm,
@@ -131,15 +166,49 @@ struct SettingsView: View {
         }
     }
 
+    // MARK: - 备份
+
+    private var backupSection: some View {
+        Section {
+            Button {
+                if let data = BackupManager.makeBackup(shelf: shelf, sourceRepo: sourceRepo) {
+                    exportDocument = BackupDocument(data: data)
+                    showExporter = true
+                } else {
+                    toast = "备份生成失败"
+                }
+            } label: {
+                Label("备份全部数据", systemImage: "square.and.arrow.up")
+            }
+            Button {
+                showImporter = true
+            } label: {
+                Label("导入备份", systemImage: "square.and.arrow.down")
+            }
+        } header: {
+            Text("备份")
+        } footer: {
+            Text("一个文件备份全部：设置、书源、书籍与阅读进度、目录、书签、过滤词、听书源。导入会覆盖当前数据。")
+        }
+    }
+
     // MARK: - 关于
 
     private var aboutSection: some View {
         Section("关于") {
             HStack {
-                Text("阅读 · Yuedu")
+                Text("阅读")
                 Spacer()
                 Text(Self.appVersion)
                     .foregroundStyle(.secondary)
+            }
+            Link(destination: URL(string: "https://github.com/dlyuanfen/banye-gnoix-plugin")!) {
+                HStack {
+                    Text("仓库地址").foregroundStyle(.primary)
+                    Spacer()
+                    Text("github.com/dlyuanfen/banye-gnoix-plugin")
+                        .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                }
             }
             HStack {
                 Text("书架藏书")

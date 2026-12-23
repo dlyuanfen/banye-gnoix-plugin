@@ -117,7 +117,7 @@ struct ReaderView: View {
             let margin = min(44, max(10, pageMargin))
             let layout = PageLayout(
                 width: max(1, geometry.size.width - margin * 2),
-                height: max(1, geometry.size.height - 84),
+                height: max(1, geometry.size.height - 54),
                 fontSize: min(30, max(14, fontSize)), lineSpacing: min(20, max(2, lineSpacing)),
                 fontName: fontName
             )
@@ -143,6 +143,7 @@ struct ReaderView: View {
                         .ignoresSafeArea()
                         .allowsHitTesting(false)
                 }
+                if showCopyActions { selectTextOverlay(margin: margin) }
                 controlOverlay
             }
             .background {
@@ -152,8 +153,7 @@ struct ReaderView: View {
                 }
             }
             .coordinateSpace(name: "readerScreen")
-            // 主题切换时正文/背景颜色平滑渐变
-            .animation(DS.Motion.gentle, value: theme.id)
+            // 主题切换不做颜色动画：根背景与整页背景同帧切换，两侧不闪边
             .task(id: layout) {
                 resetDrag()
                 startSession()
@@ -186,9 +186,6 @@ struct ReaderView: View {
             }
         }
         .onChange(of: reader.pagination.map(ObjectIdentifier.init)) { _, _ in resetDrag() }
-        .sheet(isPresented: $showCopyActions) {
-            selectTextSheet.presentationDetents([.large]).presentationDragIndicator(.visible)
-        }
         .sheet(isPresented: $showSettings) { settingsSheet.presentationDetents([.large]).presentationDragIndicator(.visible) }
         .fullScreenCover(isPresented: $showBookDetail) {
             BookDetailView(book: book)
@@ -343,8 +340,8 @@ struct ReaderView: View {
         .onTapGesture { location in
             guard settlingOffset == nil, !showCopyActions else { return }
             if showControls { withAnimation(DS.Motion.quick) { showControls = false } }
-            else if location.x < screenWidth * 0.3 { turn(-1) }
-            else if location.x > screenWidth * 0.7 { turn(1) }
+            else if location.x < screenWidth * 0.3 { animatedTurn(-1, screenWidth: screenWidth) }
+            else if location.x > screenWidth * 0.7 { animatedTurn(1, screenWidth: screenWidth) }
             else { withAnimation(DS.Motion.quick) { showControls = true } }
         }
         .gesture(DragGesture(minimumDistance: 8, coordinateSpace: .named("readerScreen"))
@@ -408,12 +405,13 @@ struct ReaderView: View {
     /// 一整张全屏页：背景铺满整屏，页眉页脚随页一起翻动。
     private func fullPageSheet<Content: View>(pageText: String, margin: Double,
                                               @ViewBuilder content: () -> Content) -> some View {
-        VStack(spacing: 12) {
+        VStack(spacing: 6) {
             if !immersive { pageHeader(margin: margin) }
             content()
             if !immersive { pageFooter(pageText: pageText, margin: margin) }
         }
-        .padding(.vertical, 12)
+        .padding(.top, 8)
+        .padding(.bottom, 2)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(theme.background)
     }
@@ -438,10 +436,16 @@ struct ReaderView: View {
                 }
                 .frame(width: screenWidth, height: screenHeight)
                 .clipped()
+                // 整页预渲染为一张位图，动画只平移图层，120Hz 不掉帧
+                .drawingGroup(opaque: true)
+                .overlay(alignment: .leading) {
+                    // 覆盖/仿真时盖入页左缘一条细线代替阴影（阴影是离屏渲染，掉帧）
+                    if shadowOpacity(relative: relative, offset: offset) != .clear {
+                        Rectangle().fill(Color.black.opacity(0.12)).frame(width: 1)
+                    }
+                }
                 .zIndex(pageZIndex(relative: relative, offset: offset))
                 .offset(x: pageOffset(relative: relative, offset: offset, width: screenWidth))
-                .shadow(color: shadowOpacity(relative: relative, offset: offset),
-                        radius: pageTurnMode == "simulation" ? 14 : 6, x: -4)
                 .accessibilityHidden(relative != 0)
             }
         }
@@ -498,22 +502,22 @@ struct ReaderView: View {
         downloader.isDownloading(bookUrl: book.bookUrl)
     }
 
-    private func toggleDownload() {
-        if downloadingThis {
-            downloader.cancel()
-            return
-        }
+    /// 缓存：从当前章起后 count 章，nil = 全部剩余
+    private func startCache(count: Int?) {
         guard downloader.isDownloading == false else {
             reader.message = "已有下载任务在进行，请稍后再试"
             return
         }
         guard let source = sourceRepo.source(for: book.origin) else {
-            reader.message = "找不到对应书源，无法下载"
+            reader.message = "找不到对应书源，无法缓存"
             return
         }
         guard !chapters.isEmpty else { return }
-        downloader.start(book: book, chapters: chapters, source: source, shelf: shelf)
-        if downloadingThis { reader.message = "开始下载剩余 \(downloader.progress.total) 章" }
+        let end = count.map { min(chapters.count, currentIndex + $0) } ?? chapters.count
+        let range = Array(currentIndex..<max(currentIndex, end))
+        guard !range.isEmpty else { return }
+        downloader.start(book: book, chapters: chapters, source: source, shelf: shelf, range: range)
+        if downloadingThis { reader.message = "开始缓存 \(downloader.progress.total) 章" }
     }
 
     private func turn(_ direction: Int) {
@@ -521,6 +525,32 @@ struct ReaderView: View {
         var transaction = Transaction()
         transaction.disablesAnimations = true
         withTransaction(transaction) { reader.turn(direction) }
+    }
+
+    /// 点击翻页：整页平滑滑过去（旧版瞬时跳页，看着眼花）
+    private func animatedTurn(_ direction: Int, screenWidth: Double) {
+        guard settlingOffset == nil, !reader.isLoading, let pages = reader.pagination else { return }
+        if reduceMotion { turn(direction); return }
+        if !pages.ranges.indices.contains(reader.pageIndex + direction),
+           !chapters.indices.contains(currentIndex + direction) {
+            reader.turn(direction) // 全书边界提示
+            return
+        }
+        let id = UUID()
+        settlingID = id
+        settlingOffset = 0
+        let chapter = currentIndex
+        let page = reader.pageIndex
+        withAnimation(.easeOut(duration: 0.3), completionCriteria: .removed) {
+            settlingOffset = -Double(direction) * screenWidth
+        } completion: {
+            guard settlingID == id else { return }
+            if reader.pagination === pages, currentIndex == chapter, reader.pageIndex == page {
+                turn(direction)
+            } else {
+                resetDrag()
+            }
+        }
     }
 
     private func resetDrag() {
@@ -554,7 +584,7 @@ struct ReaderView: View {
         let chapter = currentIndex
         let page = reader.pageIndex
         // 手指离开后仅补完剩余位移；点击翻页不经过此动画。
-        withAnimation(.easeOut(duration: 0.1), completionCriteria: .removed) {
+        withAnimation(.easeOut(duration: 0.26), completionCriteria: .removed) {
             settlingOffset = direction == 0 ? 0 : -Double(direction) * screenWidth
         } completion: {
             guard settlingID == id else { return }
@@ -590,7 +620,7 @@ struct ReaderView: View {
         }
     }
 
-    /// 顶栏（按用户截图，白色背景）：左返回+书名，右听书耳机/书签/···
+    /// 顶栏（白色背景）：左返回+书名，右···（详情/书签/复制/缓存/换源）
     private var topBar: some View {
         HStack(spacing: DS.Spacing.lg) {
             Button { shelf.flush(); dismiss() } label: {
@@ -600,14 +630,6 @@ struct ReaderView: View {
                 }
             }.accessibilityLabel("退出阅读")
             Spacer()
-            Button { showTTS = true } label: {
-                Image(systemName: tts.isSpeaking && !tts.isPaused ? "headphones.circle.fill" : "headphones")
-                    .font(.system(size: 21))
-            }.accessibilityLabel("听书")
-            Button { addBookmarkHere() } label: {
-                Image(systemName: currentBookmarked ? "bookmark.fill" : "bookmark")
-                    .font(.system(size: 19))
-            }.accessibilityLabel("添加书签")
             Menu {
                 Button { showBookDetail = true } label: { Label("书籍详情", systemImage: "info.circle") }
                 Button { showBookmarks = true } label: { Label("书签列表", systemImage: "bookmark") }
@@ -615,9 +637,21 @@ struct ReaderView: View {
                     UIPasteboard.general.string = reader.pagination?.text(at: reader.pageIndex) ?? ""
                     reader.message = "已复制本页正文"
                 } label: { Label("复制本页正文", systemImage: "doc.on.doc") }
-                Button { themeId = themeId == "night" ? "paper" : "night" } label: {
-                    Label(themeId == "night" ? "日间模式" : "夜间模式",
-                          systemImage: themeId == "night" ? "sun.max" : "moon")
+                Divider()
+                if downloadingThis {
+                    Button(role: .destructive) { downloader.cancel() } label: {
+                        Label("停止缓存（\(downloader.progress.handled)/\(downloader.progress.total)）",
+                              systemImage: "stop.circle")
+                    }
+                } else {
+                    Menu {
+                        Button("缓存后 50 章") { startCache(count: 50) }
+                        Button("缓存后 100 章") { startCache(count: 100) }
+                        Button("缓存全部") { startCache(count: nil) }
+                    } label: { Label("缓存", systemImage: "arrow.down.to.line") }
+                }
+                Button { showSourceSwitch = true } label: {
+                    Label("换源", systemImage: "arrow.triangle.2.circlepath")
                 }
             } label: {
                 Image(systemName: "ellipsis").font(.system(size: 19, weight: .medium))
@@ -629,7 +663,7 @@ struct ReaderView: View {
         .background(Color.white)
     }
 
-    /// 底栏（按用户截图，白色背景）：上一章/进度条/下一章 + 目录/缓存/设置/换源
+    /// 底栏（白色背景）：上一章/进度条/下一章 + 目录/听书/夜间/设置
     private var bottomBar: some View {
         VStack(spacing: DS.Spacing.md) {
             HStack(spacing: DS.Spacing.md) {
@@ -648,14 +682,28 @@ struct ReaderView: View {
                     .disabled(currentIndex >= chapters.count - 1)
             }
             .font(.subheadline)
+            if downloadingThis {
+                VStack(spacing: 4) {
+                    HStack {
+                        Text("缓存中 \(downloader.progress.handled)/\(downloader.progress.total) 章")
+                            .font(.caption2).monospacedDigit()
+                        Spacer()
+                        Button("停止") { downloader.cancel() }.font(.caption2)
+                    }
+                    ProgressView(value: downloader.progress.fraction).tint(DS.accent)
+                }
+            }
             HStack(spacing: 0) {
                 bottomBarButton("目录", "list.bullet") { showCatalog = true }
-                bottomBarButton(downloadingThis ? "停止缓存" : "缓存",
-                                downloadingThis ? "stop.circle" : "arrow.down.to.line") {
-                    toggleDownload()
+                bottomBarButton("听书", tts.isSpeaking && !tts.isPaused ? "headphones.circle.fill" : "headphones") {
+                    showTTS = true
+                }
+                bottomBarButton(themeId == "night" ? "日间" : "夜间",
+                                themeId == "night" ? "sun.max" : "moon") {
+                    var tx = Transaction(); tx.animation = nil
+                    withTransaction(tx) { themeId = themeId == "night" ? "paper" : "night" }
                 }
                 bottomBarButton("设置", "textformat.size") { showSettings = true }
-                bottomBarButton("换源", "arrow.triangle.2.circlepath") { showSourceSwitch = true }
             }
         }
         .foregroundStyle(.black)
@@ -1013,43 +1061,39 @@ struct ReaderView: View {
         shelf.hasBookmark(bookUrl: book.bookUrl, chapterIndex: currentIndex, position: reader.anchor)
     }
 
-    /// 长按选字页：选中文字后菜单里点「过滤」加入过滤词。
-    private var selectTextSheet: some View {
-        NavigationStack {
-            VStack(spacing: 0) {
-                Text("长按选中要过滤的文字，在菜单里点「过滤」")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 8)
-                    .background(theme.background)
-                SelectableTextView(
-                    text: copyText,
-                    fontName: fontName,
-                    fontSize: fontSize,
-                    lineSpacing: lineSpacing,
-                    textColor: theme.text,
-                    background: theme.background
-                ) { selected in
-                    addFilterWords(selected)
+    /// 长按原地选字：就在当前页上选中（不弹新页），菜单含「过滤」。
+    private func selectTextOverlay(margin: Double) -> some View {
+        ZStack(alignment: .top) {
+            theme.background.ignoresSafeArea()
+            SelectableTextView(
+                text: copyText,
+                fontName: fontName,
+                fontSize: fontSize,
+                lineSpacing: lineSpacing,
+                textColor: theme.text,
+                background: theme.background,
+                onFilter: { selected in addFilterWords(selected) },
+                scrollEnabled: false,
+                inset: UIEdgeInsets(top: 64, left: margin, bottom: 40, right: margin)
+            )
+            HStack(spacing: DS.Spacing.lg) {
+                Text("长按选中文字，菜单里点「过滤」")
+                    .font(.caption).foregroundStyle(theme.text.opacity(0.6))
+                Spacer()
+                Button("复制本页") {
+                    UIPasteboard.general.string = copyText
+                    reader.message = "已复制本页正文"
                 }
+                .font(.subheadline)
+                Button("关闭") { showCopyActions = false }
+                    .font(.subheadline.weight(.semibold))
             }
+            .foregroundStyle(theme.text)
+            .padding(.horizontal, DS.Spacing.lg)
+            .padding(.vertical, DS.Spacing.md)
             .background(theme.background)
-            .navigationTitle("选中文字")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button("复制本页") {
-                        UIPasteboard.general.string = copyText
-                        reader.message = "已复制本页正文"
-                    }
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("书签") { addBookmarkHere() }
-                }
-            }
         }
+        .ignoresSafeArea()
     }
 
     /// 选中文字加入自定义过滤词（多行逐行加、去重），开启过滤并重载本章应用。

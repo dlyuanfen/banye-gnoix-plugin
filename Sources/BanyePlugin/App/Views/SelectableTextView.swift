@@ -11,6 +11,8 @@ struct SelectableTextView: UIViewRepresentable {
     let textColor: Color
     let background: Color
     let onFilter: (String) -> Void
+    var scrollEnabled: Bool = true
+    var inset: UIEdgeInsets = UIEdgeInsets(top: 16, left: 16, bottom: 32, right: 16)
 
     func makeCoordinator() -> Coordinator {
         Coordinator(onFilter: onFilter)
@@ -20,9 +22,10 @@ struct SelectableTextView: UIViewRepresentable {
         let view = UITextView()
         view.isEditable = false
         view.isSelectable = true
-        view.isScrollEnabled = true
-        view.alwaysBounceVertical = true
-        view.textContainerInset = UIEdgeInsets(top: 16, left: 16, bottom: 32, right: 16)
+        view.isScrollEnabled = scrollEnabled
+        view.alwaysBounceVertical = scrollEnabled
+        view.textContainerInset = inset
+        view.textContainer.lineFragmentPadding = 0
         view.delegate = context.coordinator
         return view
     }

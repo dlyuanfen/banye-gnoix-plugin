@@ -97,6 +97,19 @@ final class BanyeTTS: NSObject, ObservableObject, AVSpeechSynthesizerDelegate, A
         }
     }
 
+    /// 备份导入后从 UserDefaults 重新载入听书设置
+    func reloadFromDefaults() {
+        let defaults = UserDefaults.standard
+        selectedSourceId = defaults.string(forKey: "tts.sourceId") ?? TTSSource.baidu.id
+        voicePer = defaults.object(forKey: "tts.voicePer") as? Int ?? 0
+        let savedSpeed = defaults.object(forKey: "tts.speed") as? Double ?? 1.0
+        speed = Self.speedOptions.contains(savedSpeed) ? savedSpeed : 1.0
+        if let data = defaults.data(forKey: "tts.customSources"),
+           let decoded = try? JSONDecoder().decode([TTSSource].self, from: data) {
+            customSources = decoded
+        }
+    }
+
     // MARK: - 自定义听书源管理
 
     func addCustomSource(name: String, template: String) {

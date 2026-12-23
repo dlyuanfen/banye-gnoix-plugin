@@ -50,14 +50,14 @@ targets:
         CFBundleInfoDictionaryVersion: "6.0"
         CFBundleName: BanyePlugin
         CFBundlePackageType: FMWK
-        CFBundleShortVersionString: "1.3.0"
+        CFBundleShortVersionString: "1.4.0"
         CFBundleSupportedPlatforms:
           - iPhoneOS
         CFBundleVersion: "2"
         GnoixPluginAPIVersion: 1
         GnoixPluginEntryClass: BanyePluginEntry
         GnoixPluginID: banye
-        GnoixPluginName: 半页
+        GnoixPluginName: 阅读
         MinimumOSVersion: "17.0"
         UIDeviceFamily:
           - 1

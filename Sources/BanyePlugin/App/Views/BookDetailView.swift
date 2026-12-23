@@ -19,6 +19,7 @@ struct BookDetailView: View {
     @State private var showAllChapters = false
     @State private var readingChapter: ReadingTarget?
     @State private var introExpanded = false
+    @State private var showSourceSwitch = false
 
     init(book: Book) {
         self.book = book
@@ -82,6 +83,27 @@ struct BookDetailView: View {
                 detail = updated
                 chapters = catalog
             }
+        }
+        .sheet(isPresented: $showSourceSwitch) {
+            SourceSwitchView(book: detail,
+                             chapterTitle: chapters[safe: currentChapterIndex]?.title ?? "",
+                             chapterIndex: currentChapterIndex) { target, catalog, index, content in
+                if inShelf,
+                   let updated = shelf.replaceSource(bookUrl: detail.bookUrl, with: target,
+                                                     chapters: catalog, chapterIndex: index,
+                                                     content: content) {
+                    detail = updated
+                } else {
+                    detail = target
+                    shelf.saveChapters(catalog, for: target.bookUrl)
+                }
+                chapters = catalog
+                errorMessage = nil
+                toast = "已切换到\(target.originName)"
+            }
+            .environmentObject(BookSourceRepository.shared)
+            .presentationDetents([.large])
+            .presentationDragIndicator(.visible)
         }
         .toast($toast)
     }
@@ -415,9 +437,14 @@ struct BookDetailView: View {
                     Label(errorMessage, systemImage: "exclamationmark.triangle")
                         .font(.caption)
                         .foregroundStyle(.orange)
-                    Button("重试") { Task { await loadAll(force: true) } }
-                        .font(.caption)
-                        .buttonStyle(.bordered)
+                    HStack(spacing: DS.Spacing.md) {
+                        Button("重试") { Task { await loadAll(force: true) } }
+                            .font(.caption)
+                            .buttonStyle(.bordered)
+                        Button("换源") { showSourceSwitch = true }
+                            .font(.caption)
+                            .buttonStyle(.borderedProminent)
+                    }
                 }
             }
 

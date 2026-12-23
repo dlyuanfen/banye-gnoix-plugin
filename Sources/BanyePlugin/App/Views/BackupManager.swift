@@ -1,0 +1,128 @@
+import SwiftUI
+import UniformTypeIdentifiers
+
+/// 全量备份：设置、书源、书籍（含进度）、目录、书签、过滤词、听书源一个文件。
+struct ReaderBackup: Codable {
+    var version: Int = 1
+    var exportedAt: Date = Date()
+    var defaults: [String: BackupValue] = [:]
+    var sources: [BookSource] = []
+    var books: [ShelfBook] = []
+    var chapters: [String: [BookChapter]] = [:]
+    var bookmarks: [String: [Bookmark]] = [:]
+}
+
+enum BackupValue: Codable {
+    case string(String)
+    case double(Double)
+    case int(Int)
+    case bool(Bool)
+    case data(Data)
+
+    private enum CodingKeys: String, CodingKey { case type, value }
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        switch self {
+        case .string(let v): try c.encode("s", forKey: .type); try c.encode(v, forKey: .value)
+        case .double(let v): try c.encode("d", forKey: .type); try c.encode(v, forKey: .value)
+        case .int(let v): try c.encode("i", forKey: .type); try c.encode(v, forKey: .value)
+        case .bool(let v): try c.encode("b", forKey: .type); try c.encode(v, forKey: .value)
+        case .data(let v): try c.encode("data", forKey: .type); try c.encode(v, forKey: .value)
+        }
+    }
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        switch try c.decode(String.self, forKey: .type) {
+        case "d": self = .double(try c.decode(Double.self, forKey: .value))
+        case "i": self = .int(try c.decode(Int.self, forKey: .value))
+        case "b": self = .bool(try c.decode(Bool.self, forKey: .value))
+        case "data": self = .data(try c.decode(Data.self, forKey: .value))
+        default: self = .string(try c.decode(String.self, forKey: .value))
+        }
+    }
+    var raw: Any {
+        switch self {
+        case .string(let v): return v
+        case .double(let v): return v
+        case .int(let v): return v
+        case .bool(let v): return v
+        case .data(let v): return v
+        }
+    }
+}
+
+@MainActor
+enum BackupManager {
+    /// 备份的设置键：阅读排版/主题/翻页/过滤、启动、发现、搜索历史、听书
+    static let defaultKeys = [
+        "reader.themeId", "reader.fontSize", "reader.lineSpacing", "reader.pageMargin",
+        "reader.keepScreenOn", "reader.fontName", "reader.dim", "reader.pageTurnMode",
+        "reader.filterEnabled", "reader.filterWords", "reader.immersive",
+        "shelf.autoResume", "discover.sourceUrl", "search.history",
+        "tts.sourceId", "tts.voicePer", "tts.speed", "tts.customSources"
+    ]
+
+    static func makeBackup(shelf: BookshelfRepository, sourceRepo: BookSourceRepository) -> Data? {
+        var backup = ReaderBackup()
+        let defaults = UserDefaults.standard
+        // 按键的已知类型取值，避免 NSNumber 把 Double 0 误判成 Bool
+        let doubleKeys: Set<String> = ["reader.fontSize", "reader.lineSpacing",
+                                       "reader.pageMargin", "reader.dim", "tts.speed"]
+        let boolKeys: Set<String> = ["reader.keepScreenOn", "reader.filterEnabled",
+                                     "reader.immersive", "shelf.autoResume"]
+        for key in defaultKeys {
+            guard defaults.object(forKey: key) != nil else { continue }
+            if doubleKeys.contains(key) {
+                backup.defaults[key] = .double(defaults.double(forKey: key))
+            } else if boolKeys.contains(key) {
+                backup.defaults[key] = .bool(defaults.bool(forKey: key))
+            } else if key == "tts.voicePer" {
+                backup.defaults[key] = .int(defaults.integer(forKey: key))
+            } else if key == "tts.customSources" {
+                if let data = defaults.data(forKey: key) { backup.defaults[key] = .data(data) }
+            } else if let value = defaults.string(forKey: key) {
+                backup.defaults[key] = .string(value)
+            }
+        }
+        backup.sources = sourceRepo.sources
+        backup.books = shelf.books
+        for entry in shelf.books {
+            let chapters = shelf.loadChapters(for: entry.book.bookUrl)
+            if !chapters.isEmpty { backup.chapters[entry.book.bookUrl] = chapters }
+            let marks = shelf.bookmarks(for: entry.book.bookUrl)
+            if !marks.isEmpty { backup.bookmarks[entry.book.bookUrl] = marks }
+        }
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .withoutEscapingSlashes]
+        encoder.dateEncodingStrategy = .iso8601
+        return try? encoder.encode(backup)
+    }
+
+    /// 导入备份：整体覆盖当前设置/书源/书架，返回摘要或 nil（格式不对）
+    static func restore(_ data: Data, shelf: BookshelfRepository,
+                        sourceRepo: BookSourceRepository) -> String? {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        guard let backup = try? decoder.decode(ReaderBackup.self, from: data) else { return nil }
+        let defaults = UserDefaults.standard
+        for (key, value) in backup.defaults where defaultKeys.contains(key) {
+            defaults.set(value.raw, forKey: key)
+        }
+        sourceRepo.replaceAll(backup.sources)
+        shelf.replaceAll(books: backup.books, chapters: backup.chapters, bookmarks: backup.bookmarks)
+        BanyeTTS.shared.reloadFromDefaults()
+        return "已导入备份：书源 \(backup.sources.count) 个，书籍 \(backup.books.count) 本"
+    }
+}
+
+struct BackupDocument: FileDocument {
+    static var readableContentTypes: [UTType] { [.json] }
+    var data: Data
+    init(data: Data) { self.data = data }
+    init(configuration: ReadConfiguration) throws {
+        data = configuration.file.regularFileContents ?? Data()
+    }
+    func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper {
+        FileWrapper(regularFileWithContents: data)
+    }
+}

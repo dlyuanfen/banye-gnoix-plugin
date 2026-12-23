@@ -119,7 +119,7 @@ struct BookshelfView: View {
                     }
                 }
                 .padding(.horizontal, 16)
-                .padding(.top, 64)
+                .padding(.top, 54)
                 .padding(.bottom, 24)
             }
         }
@@ -153,7 +153,7 @@ struct BookshelfView: View {
                     Divider().padding(.leading, 82)
                 }
             }
-            .padding(.top, 64)
+            .padding(.top, 54)
             .padding(.bottom, 24)
         }
     }

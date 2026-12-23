@@ -141,6 +141,17 @@ public final class BookshelfRepository: ObservableObject {
         return ReadingPosition(chapter: index, offset: offset)
     }
 
+    /// 备份导入：整体替换书架、目录与书签（进度在书籍里）
+    public func replaceAll(books list: [ShelfBook],
+                           chapters: [String: [BookChapter]],
+                           bookmarks: [String: [Bookmark]]) {
+        books = list
+        save()
+        for (url, catalog) in chapters { saveChapters(catalog, for: url) }
+        for (url, marks) in bookmarks { persistBookmarks(marks, for: url) }
+        flush()
+    }
+
     public func contains(_ bookUrl: String) -> Bool {
         books.contains { $0.book.bookUrl == bookUrl }
     }

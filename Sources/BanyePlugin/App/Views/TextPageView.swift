@@ -16,6 +16,10 @@ struct TextPageView: UIViewRepresentable {
         let view = PageCanvas()
         view.isOpaque = true
         view.isUserInteractionEnabled = false
+        // 预渲染为位图：翻页动画只移动图层，不逐帧重绘 CoreText 文字
+        view.layer.shouldRasterize = true
+        view.layer.rasterizationScale = UIScreen.main.scale
+        view.contentScaleFactor = UIScreen.main.scale
         return view
     }
 

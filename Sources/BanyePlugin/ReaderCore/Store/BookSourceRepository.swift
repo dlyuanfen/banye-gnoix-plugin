@@ -257,6 +257,13 @@ public final class BookSourceRepository: ObservableObject {
         return result
     }
 
+    /// 备份导入：整体替换书源
+    public func replaceAll(_ list: [BookSource]) {
+        sources = list
+        sortSources()
+        save()
+    }
+
     /// 导出为 JSON 文本
     public func exportJSON(_ list: [BookSource]? = nil) -> String {
         let target = list ?? sources

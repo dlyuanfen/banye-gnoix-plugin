@@ -20,7 +20,7 @@ public final class BanyePluginEntry: NSObject, GnoixPluginEntryPoint {
 @MainActor
 public final class BanyeModule: GnoixModule {
     public static var descriptor: GnoixModuleDescriptor {
-        GnoixModuleDescriptor(id: "banye", title: "半页", iconSystemName: "book.fill", order: 51, version: "1.3.0")
+        GnoixModuleDescriptor(id: "banye", title: "阅读", iconSystemName: "book.fill", order: 51, version: "1.4.0")
     }
     public static var capabilities: Set<GnoixCapability> { [.backgroundAudio, .largeCache] }
     private var context: GnoixModuleContext?
@@ -139,8 +139,8 @@ struct BanyeRootView: View {
             Button { showSearch = true } label: {
                 Image(systemName: "magnifyingglass")
                     .font(.system(size: 16, weight: .medium))
-                    .frame(width: 40, height: 40)
-                    .background(Circle().fill(Color(.secondarySystemBackground).opacity(0.55)))
+                    .frame(width: 36, height: 36)
+                    .background(Circle().fill(Color(.secondarySystemBackground).opacity(0.32)))
             }
             .foregroundStyle(.primary)
             .accessibilityLabel("搜索")
@@ -150,7 +150,7 @@ struct BanyeRootView: View {
                 segmentButton("发现", .discover)
             }
             .padding(3)
-            .background(Capsule().fill(Color(.secondarySystemBackground).opacity(0.55)))
+            .background(Capsule().fill(Color(.secondarySystemBackground).opacity(0.32)))
             Spacer()
             HStack(spacing: 16) {
                 // 四格图标：书架列表模式选择（网格/列表切换），不是菜单
@@ -173,18 +173,18 @@ struct BanyeRootView: View {
                 .accessibilityLabel("更多选项")
             }
             .foregroundStyle(.primary)
-            .padding(.horizontal, 14)
-            .frame(height: 40)
-            .background(Capsule().fill(Color(.secondarySystemBackground).opacity(0.55)))
+            .padding(.horizontal, 12)
+            .frame(height: 36)
+            .background(Capsule().fill(Color(.secondarySystemBackground).opacity(0.32)))
         }
         .padding(.horizontal, 14)
-        .padding(.vertical, 6)
+        .padding(.vertical, 3)
         // 毛玻璃背景延伸到状态栏：内容滑到导航栏底下被模糊，
         // 只透出色块、看不清文字封面（按用户参考视频）。
         .background {
             ZStack {
                 Rectangle().fill(.ultraThinMaterial)
-                Color(light: .white, dark: .black).opacity(0.16)
+                Color(light: .white, dark: .black).opacity(0.05)
             }
             .ignoresSafeArea(edges: .top)
         }
@@ -196,7 +196,7 @@ struct BanyeRootView: View {
                 .font(.system(size: 14, weight: page == p ? .semibold : .regular))
                 .foregroundStyle(page == p ? Color.primary : Color.secondary)
                 .padding(.horizontal, 16)
-                .frame(height: 30)
+                .frame(height: 27)
                 .background(Capsule().fill(page == p ? Color(.systemBackground) : Color.clear))
                 .shadow(color: page == p ? Color.black.opacity(0.08) : .clear, radius: 2, y: 1)
         }
