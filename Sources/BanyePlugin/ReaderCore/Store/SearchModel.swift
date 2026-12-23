@@ -75,6 +75,14 @@ public final class SearchModel: ObservableObject {
 
     public init() {}
 
+    /// 恢复缓存的搜索结果（换源保留结果，不重新搜索）
+    public func restore(results: [AggregatedBook], keyword: String) {
+        cancel()
+        self.keyword = keyword
+        self.results = results
+        searchedCount = totalCount
+    }
+
     public var progress: Double {
         guard totalCount > 0 else { return 0 }
         return Double(searchedCount) / Double(totalCount)

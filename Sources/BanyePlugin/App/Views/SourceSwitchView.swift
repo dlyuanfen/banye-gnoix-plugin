@@ -13,6 +13,9 @@ struct SourceSwitchView: View {
     @State private var loadingID: String?
     @State private var error: String?
     @State private var preview: SourcePreview?
+    /// 换源搜索结果缓存（按书名|作者），切换后返回不重新搜索，点重新搜索才刷新
+    private static var resultCache: [String: [AggregatedBook]] = [:]
+    private var cacheKey: String { "\(book.name)|\(book.author)" }
 
     private struct SourcePreview {
         let book: Book
@@ -111,13 +114,24 @@ struct SourceSwitchView: View {
                     }.disabled(loadingID != nil)
                 }
             }
-            .task { startSearch() }
-            .onDisappear { preparation?.cancel(); search.cancel() }
+            .task {
+                if let cached = Self.resultCache[cacheKey], !cached.isEmpty {
+                    search.restore(results: cached, keyword: book.name)
+                } else { startSearch() }
+            }
+            .onChange(of: search.isSearching) { searching in
+                if !searching && !search.results.isEmpty { Self.resultCache[cacheKey] = search.results }
+            }
+            .onDisappear {
+                if !search.results.isEmpty { Self.resultCache[cacheKey] = search.results }
+                preparation?.cancel(); search.cancel()
+            }
         }
     }
 
     private func startSearch() {
         error = nil
+        Self.resultCache[cacheKey] = nil
         search.search(keyword: book.name, sources: sources.enabledSources.filter { $0.bookSourceUrl != book.origin })
     }
 
