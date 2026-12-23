@@ -377,7 +377,7 @@ open class Token {
         
         @discardableResult
         @inline(__always)
-        override func reset() -> Tag {
+        override func reset() -> Token.Tag {
             sourceRange = nil
             if _tagName != nil {
                 _tagName!.removeAll(keepingCapacity: true)
@@ -610,7 +610,7 @@ open class Token {
         }
         
         @discardableResult
-        func name(_ name: [UInt8]) -> Tag {
+        func name(_ name: [UInt8]) -> Token.Tag {
             _tagName = name
             _tagNameS = nil
             _normalName = nil
@@ -1170,7 +1170,7 @@ open class Token {
         
         @discardableResult
         @inline(__always)
-        override func reset() -> Tag {
+        override func reset() -> Token.Tag {
             super.reset()
             resolvedTag = nil
             resolvedTagPreservesCase = false

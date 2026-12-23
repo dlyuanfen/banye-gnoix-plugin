@@ -883,7 +883,7 @@ struct ReaderView: View {
     /// 把正文中的 `<img>` 替换为占位符 `\u{FFFC}`，返回清洗后的文本与图片锚点。
     /// - 图片 src 以章节 URL 为基准绝对化
     /// - 锚点 offset 是替换后文本的 UTF-16 偏移，与分页器的字符偏移一致
-    private static func parseImages(_ raw: String, baseURL: String) -> (text: String, anchors: [ImageAnchor]) {
+    private nonisolated static func parseImages(_ raw: String, baseURL: String) -> (text: String, anchors: [ImageAnchor]) {
         // 先用 TextFormatter 绝对化 src（保留 img 标签）
         let absolutized = TextFormatter.formatKeepImg(raw, redirectUrl: baseURL)
         guard let regex = try? NSRegularExpression(

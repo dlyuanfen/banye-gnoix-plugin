@@ -17,6 +17,8 @@ targets:
         excludes:
           - ObjC
       - path: ../Gnoix/PluginKit/Plugin
+        excludes:
+          - LocalBookServer
     dependencies:
       - package: kingfisher
         product: Kingfisher
