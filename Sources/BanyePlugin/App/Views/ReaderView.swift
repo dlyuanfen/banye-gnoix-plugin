@@ -58,7 +58,7 @@ struct ReaderView: View {
     @AppStorage("reader.dim") private var dim: Double = 0
     /// 阅读模式：false = 翻页，true = 上下滚动
     @AppStorage("reader.scrollMode") private var scrollMode = false
-    @AppStorage("banye.isReading") private var banyeIsReading = false
+    @ObservedObject private var chrome = BanyeChromeState.shared
     @ObservedObject private var tts = BanyeTTS.shared
     @State private var showBookmarks = false
     @State private var bookmarkList: [Bookmark] = []
@@ -185,8 +185,8 @@ struct ReaderView: View {
             shelf.flush()
             settleSession()
         }
-        .onAppear { banyeIsReading = true }
-            .onDisappear { banyeIsReading = false; tts.stop() }
+        .onAppear { chrome.setReading(true) }
+        .onDisappear { chrome.setReading(false); tts.stop() }
             .onChange(of: scenePhase) { _, phase in
             UIApplication.shared.isIdleTimerDisabled = phase == .active && keepScreenOn
             if phase != .active {
@@ -962,7 +962,11 @@ struct ReaderView: View {
         let catalog = chapters
         reader.start(load: { index in
             let raw: String
-            if let cached = repository.loadContent(bookUrl: currentBook.bookUrl, chapterIndex: index) {
+            // 缓存读盘放后台，避免进入阅读转场期间主线程同步 IO 卡顿
+            let cached = await Task.detached(priority: .userInitiated) {
+                repository.loadContent(bookUrl: currentBook.bookUrl, chapterIndex: index)
+            }.value
+            if let cached {
                 raw = cached
             } else {
                 guard let source = sources.source(for: currentBook.origin) else {
@@ -975,7 +979,10 @@ struct ReaderView: View {
                 try Task.checkCancellation()
                 repository.saveContent(raw, bookUrl: currentBook.bookUrl, chapterIndex: index)
             }
-            let parsed = Self.parseImages(raw, baseURL: catalog[safe: index]?.url ?? currentBook.bookUrl)
+            let base = catalog[safe: index]?.url ?? currentBook.bookUrl
+            let parsed = await Task.detached(priority: .userInitiated) {
+                Self.parseImages(raw, baseURL: base)
+            }.value
             reader.setImageAnchors(parsed.anchors, forChapter: index)
             imageStore.load(urls: parsed.anchors.map(\.url))
             return parsed.text

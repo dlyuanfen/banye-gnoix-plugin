@@ -46,13 +46,29 @@ public final class BanyeModule: GnoixModule {
 
 enum BanyePage: Int { case shelf, discover, search, sources, settings }
 
+/// 阅读页底栏显隐的内存状态。不用 @AppStorage：UserDefaults 写入 + 跨视图失效
+/// 会在进出阅读转场中途触发整树重绘，是香色昨晚卡顿/底栏抖动的同类问题。
+@MainActor
+final class BanyeChromeState: ObservableObject {
+    static let shared = BanyeChromeState()
+    @Published var isReading = false
+    private init() {}
+    func setReading(_ value: Bool) {
+        guard isReading != value else { return }
+        var tx = Transaction(); tx.animation = nil
+        withTransaction(tx) { isReading = value }
+    }
+}
+
 struct BanyeRootView: View {
     @EnvironmentObject private var shelf: BookshelfRepository
     @State private var page: BanyePage = .shelf
+    @State private var visited: Set<BanyePage> = [.shelf]
     @State private var pendingSearch: String?
     @State private var showHouseMenu = false
     @State private var resume: ResumeSession?
-    @AppStorage("banye.isReading") private var isReading = false
+    @ObservedObject private var chrome = BanyeChromeState.shared
+    @State private var cachedResume: BookshelfRepository.ResumeTarget?
 
     var body: some View {
         ZStack(alignment: .bottom) {
@@ -68,7 +84,12 @@ struct BanyeRootView: View {
                     pageView(.settings) { SettingsView() }
                 }
             }
-            if !isReading { bottomCapsule }
+            // 底胶囊常驻挂载，只切透明度/命中：移除/插入会触发布局重算，
+            // 退出阅读转场中途重新插入正是底栏抖动/不回来的来源。
+            bottomCapsule
+                .opacity(chrome.isReading ? 0 : 1)
+                .allowsHitTesting(!chrome.isReading)
+                .accessibilityHidden(chrome.isReading)
         }
         .fullScreenCover(item: $resume) { session in
             ReaderHostView(book: session.target.book, chapters: session.target.chapters,
@@ -78,15 +99,24 @@ struct BanyeRootView: View {
                 .environmentObject(BookshelfRepository.shared)
                 .environmentObject(DownloadManager.shared)
         }
-        .onAppear { isReading = false }
+        .environmentObject(chrome)
+        .onAppear { chrome.setReading(false); refreshResume() }
+        .onChange(of: page) { _, newPage in visited.insert(newPage) }
+        .onChange(of: chrome.isReading) { _, reading in
+            if !reading { refreshResume() }
+        }
     }
 
     @ViewBuilder
     private func pageView<Content: View>(_ p: BanyePage, @ViewBuilder content: () -> Content) -> some View {
-        content()
-            .opacity(page == p ? 1 : 0)
-            .allowsHitTesting(page == p)
-            .accessibilityHidden(page != p)
+        // 只挂载访问过的页面：五页全常驻会让每次重绘/转场都布局全部页面，
+        // 是进入阅读卡顿的来源之一。访问过后保持挂载，保住各页状态。
+        if visited.contains(p) {
+            content()
+                .opacity(page == p ? 1 : 0)
+                .allowsHitTesting(page == p)
+                .accessibilityHidden(page != p)
+        }
     }
 
     // 顶部：左圆形搜索、中间书架/发现分段、右菜单+•••胶囊（按用户截图，无书海）
@@ -145,7 +175,7 @@ struct BanyeRootView: View {
     private var bottomCapsule: some View {
         HStack(spacing: 6) {
             Button {
-                if let target = shelf.resumeCandidate() {
+                if let target = cachedResume {
                     resume = ResumeSession(target: target)
                 } else { page = .shelf }
             } label: {
@@ -181,10 +211,32 @@ struct BanyeRootView: View {
     }
 
     private var continueTitle: String {
-        if let target = shelf.resumeCandidate() {
+        if let target = cachedResume {
             return "继续阅读 · \(target.book.name)"
         }
         return "继续阅读"
+    }
+
+    /// resumeCandidate() 会同步读盘解码整本目录，绝不能在 body 里调（每次渲染都读）。
+    /// 只在出现/退出阅读时刷新缓存，读盘放后台。
+    private func refreshResume() {
+        let repository = shelf
+        guard let entry = shelf.books
+            .filter({ $0.lastReadAt != nil })
+            .max(by: { ($0.lastReadAt ?? .distantPast) < ($1.lastReadAt ?? .distantPast) })
+        else { cachedResume = nil; return }
+        Task.detached(priority: .utility) {
+            let chapters = repository.loadChapters(for: entry.book.bookUrl)
+            guard !chapters.isEmpty else {
+                await MainActor.run { cachedResume = nil }
+                return
+            }
+            let index = max(0, min(entry.book.durChapterIndex, chapters.count - 1))
+            let target = BookshelfRepository.ResumeTarget(
+                book: entry.book, chapters: chapters,
+                chapterIndex: index, position: max(0, entry.book.durChapterPos))
+            await MainActor.run { cachedResume = target }
+        }
     }
 }
 

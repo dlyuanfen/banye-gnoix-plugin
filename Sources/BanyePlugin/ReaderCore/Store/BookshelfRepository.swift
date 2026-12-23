@@ -121,7 +121,7 @@ public final class BookshelfRepository: ObservableObject {
     }
 
     /// 退出阅读或切入后台前，确保已排队的进度与缓存写入完成。
-    public func flush() { queue.sync {} }
+    nonisolated public func flush() { queue.sync {} }
 
     public struct ReadingPosition: Sendable {
         public let chapter: Int
@@ -284,7 +284,7 @@ public final class BookshelfRepository: ObservableObject {
 
     // MARK: - 章节目录缓存
 
-    private func tocURL(for bookUrl: String) -> URL {
+    nonisolated private func tocURL(for bookUrl: String) -> URL {
         cacheDirectory
             .appendingPathComponent("toc_\(Self.hash(bookUrl)).json")
     }
@@ -318,7 +318,7 @@ public final class BookshelfRepository: ObservableObject {
         }
     }
 
-    public func loadChapters(for bookUrl: String) -> [BookChapter] {
+    nonisolated public func loadChapters(for bookUrl: String) -> [BookChapter] {
         flush()
         guard let data = try? Data(contentsOf: tocURL(for: bookUrl)),
               let list = try? JSONDecoder().decode([BookChapter].self, from: data) else {
@@ -329,7 +329,7 @@ public final class BookshelfRepository: ObservableObject {
 
     // MARK: - 正文缓存
 
-    private func contentURL(bookUrl: String, chapterIndex: Int) -> URL {
+    nonisolated private func contentURL(bookUrl: String, chapterIndex: Int) -> URL {
         cacheDirectory
             .appendingPathComponent("c_\(Self.hash(bookUrl))_\(chapterIndex).txt")
     }
@@ -369,7 +369,7 @@ public final class BookshelfRepository: ObservableObject {
         }
     }
 
-    public func loadContent(bookUrl: String, chapterIndex: Int) -> String? {
+    nonisolated public func loadContent(bookUrl: String, chapterIndex: Int) -> String? {
         flush()
         let url = contentURL(bookUrl: bookUrl, chapterIndex: chapterIndex)
         guard let text = try? String(contentsOf: url, encoding: .utf8),
@@ -550,7 +550,7 @@ public final class BookshelfRepository: ObservableObject {
     }
 
     /// 文件名安全的稳定哈希（避免 URL 中的特殊字符）
-    private static func hash(_ text: String) -> String {
+    nonisolated private static func hash(_ text: String) -> String {
         var hasher: UInt64 = 5381
         for byte in text.utf8 {
             hasher = (hasher << 5) &+ hasher &+ UInt64(byte)
