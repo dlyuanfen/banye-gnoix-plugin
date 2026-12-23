@@ -758,11 +758,6 @@ struct ReaderView: View {
             }
             .navigationTitle("听书")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("完成") { showTTS = false }
-                }
-            }
         }
         .presentationDetents([.medium, .large])
     }
@@ -882,11 +877,6 @@ struct ReaderView: View {
             }
             .navigationTitle("阅读设置")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("完成") { showSettings = false }
-                }
-            }
         }
         .presentationDetents([.medium, .large])
     }

@@ -8,7 +8,6 @@ struct SettingsView: View {
     @EnvironmentObject private var shelf: BookshelfRepository
     @EnvironmentObject private var sourceRepo: BookSourceRepository
     @EnvironmentObject private var downloader: DownloadManager
-    @Environment(\.dismiss) private var dismiss
 
     @AppStorage("reader.themeId") private var themeId = "paper"
     @AppStorage("reader.fontSize") private var fontSize: Double = 19
@@ -36,11 +35,6 @@ struct SettingsView: View {
             }
             .navigationTitle("设置")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("完成") { dismiss() }
-                }
-            }
             .task { await recalcCache() }
             .toast($toast)
             .confirmationDialog(
