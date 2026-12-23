@@ -732,8 +732,12 @@ public final class AnalyzeRule {
             case isJSON || ruleStr.hasPrefix("$.") || ruleStr.hasPrefix("$["):
                 mode = .json
                 rule = ruleStr
-            case ruleStr.hasPrefix("/"):
-                // XPath 特征明显，无需前缀
+            case ruleStr.hasPrefix("/") || ruleStr.hasPrefix("./")
+                || ruleStr.hasPrefix("(.//") || ruleStr.hasPrefix("(//")
+                || ruleStr.hasPrefix("(./") || ruleStr.hasPrefix("../"):
+                // XPath 特征明显，无需前缀。转换书源的子规则几乎全是
+                // `.//div/a` 这种相对 XPath，漏判会落到 JSoup CSS 选择器
+                // 解析失败、书名为空，整条结果被丢弃（搜不到的根源）。
                 mode = .xPath
                 rule = ruleStr
             default:

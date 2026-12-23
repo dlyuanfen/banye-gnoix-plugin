@@ -34,8 +34,12 @@ public struct AggregatedBook: Identifiable, Sendable, Hashable {
 /// 多书源聚合搜索模型。
 ///
 /// 行为要点：
-/// - 并发搜索所有启用书源，限制并发度（默认 8）避免同时打开过多连接
+/// - 高并发搜索所有启用书源（默认 32），单源请求超时 6 秒、整体上限 9 秒，
+///   慢源/死源直接跳过不占槽（上千源时低并发+长超时会几十秒不出结果）
+/// - 排序优先：验证可用 > 权重高 > 响应快；验证不可用排最后；
+///   无 searchUrl/列表规则的源直接跳过不计数
 /// - 结果流式合入，边搜边出，不等全部完成
+/// - 精确搜索：只显示书名与关键词完全一致的结果
 /// - 单个书源失败不影响整体，只累计失败数
 /// - 支持取消：切换关键词时中断上一轮
 @MainActor
@@ -47,6 +51,22 @@ public final class SearchModel: ObservableObject {
     @Published public private(set) var totalCount = 0
     @Published public private(set) var failedCount = 0
     @Published public var keyword = ""
+    /// 精确搜索：只显示书名与关键词完全一致的结果
+    @Published public var preciseOnly = false
+
+    /// 实际展示的结果（精确模式下过滤为书名完全一致）
+    public var displayResults: [AggregatedBook] {
+        guard preciseOnly else { return results }
+        let target = Self.normalize(keyword)
+        guard !target.isEmpty else { return results }
+        return results.filter { Self.normalize($0.name) == target }
+    }
+
+    private static func normalize(_ text: String) -> String {
+        text.trimmingCharacters(in: .whitespacesAndNewlines)
+            .trimmingCharacters(in: CharacterSet(charactersIn: "《》"))
+            .lowercased()
+    }
 
     private var task: Task<Void, Never>?
     private var generation = UUID()
@@ -61,22 +81,52 @@ public final class SearchModel: ObservableObject {
     }
 
     /// 开始搜索。重复调用会取消上一轮。
-    public func search(keyword: String, sources: [BookSource], maxConcurrent: Int = 8) {
+    public func search(keyword: String, sources: [BookSource], maxConcurrent: Int = 32) {
         cancel()
         let trimmed = keyword.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        // 跳过根本搜不了的源；其余按验证可用 > 权重 > 响应时间排序，
+        // 好源先查、结果先出，验证不可用的排最后
+        let validation = SourceValidationStore.load()
+        let ordered = sources
+            .filter {
+                !($0.searchUrl ?? "").trimmingCharacters(in: .whitespaces).isEmpty
+                    && !(($0.ruleSearch?.bookList) ?? "").isEmpty
+            }
+            .sorted { lhs, rhs in
+                let lv = validation[lhs.bookSourceUrl]
+                let rv = validation[rhs.bookSourceUrl]
+                if lv != rv {
+                    if lv == true { return true }
+                    if rv == true { return false }
+                    if lv == false { return false }
+                    if rv == false { return true }
+                }
+                let lw = lhs.weight ?? 0
+                let rw = rhs.weight ?? 0
+                if lw != rw { return lw > rw }
+                let lt = lhs.respondTime ?? 0
+                let rt = rhs.respondTime ?? 0
+                if lt != rt {
+                    if lt <= 0 { return false }
+                    if rt <= 0 { return true }
+                    return lt < rt
+                }
+                return false
+            }
 
         self.keyword = trimmed
         results = []
         index = [:]
         searchedCount = 0
         failedCount = 0
-        totalCount = sources.count
-        guard !trimmed.isEmpty, !sources.isEmpty else { totalCount = 0; return }
+        totalCount = ordered.count
+        guard !trimmed.isEmpty, !ordered.isEmpty else { totalCount = 0; return }
         isSearching = true
         let generation = self.generation
 
         task = Task { [weak self] in
-            await self?.runSearch(keyword: trimmed, sources: sources, maxConcurrent: max(1, maxConcurrent), generation: generation)
+            await self?.runSearch(keyword: trimmed, sources: ordered, maxConcurrent: max(1, maxConcurrent), generation: generation)
         }
     }
 
@@ -121,13 +171,28 @@ public final class SearchModel: ObservableObject {
         if self.generation == generation { isSearching = false; task = nil }
     }
 
-    /// 单书源搜索，失败返回 nil（不抛出，避免中断整个 group）
+    /// 单书源搜索，失败返回 nil（不抛出，避免中断整个 group）。
+    /// 整体上限 9 秒：JS 同步请求等绕过 HTTP 超时的路径也不能占槽太久。
     private static func searchOne(source: BookSource, keyword: String) async -> (BookSource, [SearchBook]?) {
-        do {
-            let books = try await WebBook.search(source: source, key: keyword)
-            return (source, books)
-        } catch {
-            return (source, nil)
+        await withTaskGroup(of: [SearchBook]?.self) { group in
+            group.addTask {
+                do {
+                    return try await WebBook.search(source: source, key: keyword, timeout: 6)
+                } catch {
+                    return nil
+                }
+            }
+            group.addTask {
+                try? await Task.sleep(nanoseconds: 9_000_000_000)
+                return nil
+            }
+            var outcome: [SearchBook]?
+            for await result in group {
+                outcome = result
+                group.cancelAll()
+                break
+            }
+            return (source, outcome)
         }
     }
 
@@ -172,10 +237,16 @@ public final class SearchModel: ObservableObject {
         // 保持索引与排序同步
         let keywordLower = keyword.lowercased()
         results.sort { lhs, rhs in
-            // 书名精确匹配优先
-            let lhsExact = lhs.name.lowercased() == keywordLower
-            let rhsExact = rhs.name.lowercased() == keywordLower
+            // 书名精确匹配置顶，其次书名包含关键词，其次作者包含
+            let lhsExact = Self.normalize(lhs.name) == Self.normalize(keyword)
+            let rhsExact = Self.normalize(rhs.name) == Self.normalize(keyword)
             if lhsExact != rhsExact { return lhsExact }
+            let lhsNameHit = lhs.name.lowercased().contains(keywordLower)
+            let rhsNameHit = rhs.name.lowercased().contains(keywordLower)
+            if lhsNameHit != rhsNameHit { return lhsNameHit }
+            let lhsAuthorHit = lhs.author.lowercased().contains(keywordLower)
+            let rhsAuthorHit = rhs.author.lowercased().contains(keywordLower)
+            if lhsAuthorHit != rhsAuthorHit { return lhsAuthorHit }
             // 其次按命中书源数
             if lhs.sourceCount != rhs.sourceCount { return lhs.sourceCount > rhs.sourceCount }
             return lhs.name < rhs.name

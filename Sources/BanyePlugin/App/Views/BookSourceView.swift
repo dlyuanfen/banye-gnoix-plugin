@@ -16,8 +16,8 @@ struct BookSourceView: View {
     @State private var toast: String?
     @State private var toastIsError = false
     @State private var debugSource: BookSource?
-    /// 验证结果：bookSourceUrl -> 可用/不可用（无记录=未验证）
-    @State private var validation: [String: Bool] = [:]
+    /// 验证结果：bookSourceUrl -> 可用/不可用（无记录=未验证），落盘供搜索排序用
+    @State private var validation: [String: Bool] = SourceValidationStore.load()
     @State private var isValidating = false
     @State private var validateDone = 0
     @State private var validateTotal = 0
@@ -131,6 +131,7 @@ struct BookSourceView: View {
                         repo.delete(source)
                         validation[source.bookSourceUrl] = nil
                     }
+                    SourceValidationStore.save(validation)
                     toast = "已删除 \(targets.count) 个不可用书源"
                 }
                 Button("取消", role: .cancel) {}
@@ -375,7 +376,7 @@ struct BookSourceView: View {
     // MARK: - 书源验证
 
     /// 批量验证：对每个书源发一次搜索请求，有结果=可用，
-    /// 无结果/报错/超时=不可用。并发 6 个，单个超时 15 秒。
+    /// 无结果/报错/超时=不可用。并发 24 个，单个上限 9 秒（请求超时 6 秒）。
     private func validateSources() {
         let targets = filtered
         guard !targets.isEmpty, !isValidating else { return }
@@ -391,13 +392,14 @@ struct BookSourceView: View {
                         (source.bookSourceUrl, await Self.checkSource(source))
                     }
                 }
-                for _ in 0..<min(6, targets.count) { addNext() }
+                for _ in 0..<min(24, targets.count) { addNext() }
                 for await (url, ok) in group {
                     validation[url] = ok
                     validateDone += 1
                     addNext()
                 }
             }
+            SourceValidationStore.save(validation)
             isValidating = false
             let bad = targets.filter { validation[$0.bookSourceUrl] == false }.count
             toast = "验证完成：可用 \(targets.count - bad)，不可用 \(bad)"
@@ -416,7 +418,7 @@ struct BookSourceView: View {
                 }
             }
             group.addTask {
-                try? await Task.sleep(nanoseconds: 15_000_000_000)
+                try? await Task.sleep(nanoseconds: 9_000_000_000)
                 return nil
             }
             for await result in group {

@@ -15,7 +15,8 @@ public enum WebBook {
     public static func search(
         source: BookSource,
         key: String,
-        page: Int = 1
+        page: Int = 1,
+        timeout: TimeInterval = 6
     ) async throws -> [SearchBook] {
         guard let searchUrl = source.searchUrl, !searchUrl.isEmpty else {
             return []
@@ -31,7 +32,7 @@ public enum WebBook {
                 ruleData: ruleData
             )
         }
-        let response = try await analyzeUrl.getStrResponse()
+        let response = try await analyzeUrl.getStrResponse(timeout: timeout)
         return try await RuleExecutor.run {
             try analyzeBookList(
                 source: source,
@@ -197,9 +198,12 @@ public enum WebBook {
         guard !book.name.isEmpty else { return nil }
 
         book.author = TextFormatter.formatBookAuthor(analyzeRule.getString(ruleAuthor))
-        book.kind = analyzeRule.getStringList(ruleKind)?.joined(separator: ",")
-        book.wordCount = TextFormatter.wordCountFormat(analyzeRule.getString(ruleWordCount))
-        book.latestChapterTitle = analyzeRule.getString(ruleLastChapter)
+        book.kind = analyzeRule.getStringList(ruleKind)
+            .map { $0.map { TextFormatter.stripTags($0) }.joined(separator: ",") }
+        book.wordCount = TextFormatter.wordCountFormat(
+            TextFormatter.stripTags(analyzeRule.getString(ruleWordCount))
+        )
+        book.latestChapterTitle = TextFormatter.stripTags(analyzeRule.getString(ruleLastChapter))
         book.intro = TextFormatter.format(analyzeRule.getString(ruleIntro))
 
         let cover = analyzeRule.getString(ruleCoverUrl)
@@ -557,7 +561,7 @@ public enum WebBook {
             chapter.baseUrl = redirectUrl
             analyzeRule.chapter = chapter
 
-            chapter.title = analyzeRule.getString(nameRule)
+            chapter.title = TextFormatter.stripTags(analyzeRule.getString(nameRule))
             chapter.url = analyzeRule.getString(urlRule, isUrl: true)
             chapter.tag = analyzeRule.getString(upTimeRule)
             chapter.isVolume = TextFormatter.isTrue(analyzeRule.getString(isVolumeRule))

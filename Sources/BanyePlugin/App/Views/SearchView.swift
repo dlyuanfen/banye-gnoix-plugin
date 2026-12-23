@@ -16,6 +16,8 @@ struct SearchView: View {
     @State private var selectedBook: Book?
     @State private var toast: String?
     @AppStorage("search.history") private var historyRaw = ""
+    /// 精确搜索：只显示书名与关键词完全一致的结果
+    @AppStorage("search.precise") private var preciseOnly = false
 
     private var history: [String] {
         historyRaw.split(separator: "\n").map(String.init).filter { !$0.isEmpty }
@@ -30,7 +32,7 @@ struct SearchView: View {
                         title: "没有可用书源",
                         message: "搜索依赖书源，请先到「书源」页导入并启用"
                     )
-                } else if model.results.isEmpty && !model.isSearching {
+                } else if model.displayResults.isEmpty && !model.isSearching {
                     idleContent
                 } else {
                     resultList
@@ -54,6 +56,9 @@ struct SearchView: View {
                 if model.isSearching || model.searchedCount > 0 {
                     progressBar
                 }
+            }
+            .onChange(of: preciseOnly) { _, value in
+                model.preciseOnly = value
             }
             .fullScreenCover(item: $selectedBook) { book in
                 BookDetailView(book: book)
@@ -99,7 +104,11 @@ struct SearchView: View {
                 Text(model.isSearching ? "搜索中…" : "搜索完成")
                     .font(.caption.weight(.medium))
                 Spacer()
-                Text("\(model.searchedCount)/\(model.totalCount) 源 · \(model.results.count) 本")
+                Toggle("精确搜索", isOn: $preciseOnly)
+                    .font(.caption2)
+                    .toggleStyle(.button)
+                    .controlSize(.mini)
+                Text("\(model.searchedCount)/\(model.totalCount) 源 · \(model.displayResults.count) 本")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
                     .monospacedDigit()
@@ -143,11 +152,20 @@ struct SearchView: View {
                     }
                 }
 
+                Toggle("精确搜索（只显示书名完全一致）", isOn: $preciseOnly)
+                    .font(.subheadline)
+                if preciseOnly, model.searchedCount > 0, !model.isSearching,
+                   model.displayResults.isEmpty {
+                    Text("没有书名与「\(model.keyword)」完全一致的结果，可关闭精确搜索看全部")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+
                 VStack(alignment: .leading, spacing: DS.Spacing.xs) {
                     Text("当前可用书源 \(sourceRepo.enabledSources.count) 个")
                         .font(.caption)
                         .foregroundStyle(.secondary)
-                    Text("搜索会并发访问所有启用书源，结果按命中源数量排序")
+                    Text("搜索会高并发访问启用书源，验证可用和权重高的先查，结果边搜边出")
                         .font(.caption2)
                         .foregroundStyle(.tertiary)
                 }
@@ -161,7 +179,7 @@ struct SearchView: View {
     // MARK: - 结果列表
 
     private var resultList: some View {
-        List(model.results) { item in
+        List(model.displayResults) { item in
             Button {
                 openBook(item)
             } label: {
@@ -221,6 +239,7 @@ struct SearchView: View {
         let trimmed = keyword.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
         saveHistory(trimmed)
+        model.preciseOnly = preciseOnly
         model.search(keyword: trimmed, sources: sourceRepo.enabledSources)
     }
 

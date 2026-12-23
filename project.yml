@@ -50,7 +50,7 @@ targets:
         CFBundleInfoDictionaryVersion: "6.0"
         CFBundleName: BanyePlugin
         CFBundlePackageType: FMWK
-        CFBundleShortVersionString: "1.4.0"
+        CFBundleShortVersionString: "1.4.1"
         CFBundleSupportedPlatforms:
           - iPhoneOS
         CFBundleVersion: "2"

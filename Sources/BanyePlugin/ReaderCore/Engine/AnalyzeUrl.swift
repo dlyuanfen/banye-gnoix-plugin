@@ -281,6 +281,13 @@ public final class AnalyzeUrl: @unchecked Sendable {
             let analyzer = RuleAnalyzer(ruleUrl)
             let replaced = analyzer.innerRule("{{", "}}") { [weak self] script in
                 guard let self else { return "" }
+                // {{key}} / {{page}} 是绝大多数书源的写法，走快路径，
+                // 不为每个源新建 JSContext（上千源搜索时这是主要开销之一）
+                switch script.trimmingCharacters(in: .whitespacesAndNewlines) {
+                case "key": return self.key ?? ""
+                case "page": return self.page.map(String.init) ?? ""
+                default: break
+                }
                 let value = self.evalJS(script, result: nil)
                 return Self.stringify(value) ?? ""
             }
@@ -440,7 +447,7 @@ public final class AnalyzeUrl: @unchecked Sendable {
     // MARK: - 请求
 
     /// 发起请求并返回响应
-    public func getStrResponse() async throws -> StrResponse {
+    public func getStrResponse(timeout: TimeInterval? = nil) async throws -> StrResponse {
         if useWebView {
             // WebView 抓取未实现，降级为普通请求
             JSLog.shared.append("书源要求 WebView 抓取，iOS 端降级为普通请求：\(url)")
@@ -452,7 +459,8 @@ public final class AnalyzeUrl: @unchecked Sendable {
             headers: headerMap,
             charset: charset,
             retry: retry,
-            source: source
+            source: source,
+            timeout: timeout
         )
     }
 

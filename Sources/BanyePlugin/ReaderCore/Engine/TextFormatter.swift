@@ -207,9 +207,22 @@ public enum TextFormatter {
         return String(format: "%.1f万字", Double(count) / 10000)
     }
 
+    /// 去掉 HTML 标签。XPath 规则无 `/text()` 终端时取到的是元素 outerHtml，
+    /// 书名/作者/章节名等纯文本字段必须先剥标签。
+    public static func stripTags(_ text: String) -> String {
+        guard text.contains("<") else {
+            return text.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        let stripped = text.replacingOccurrences(
+            of: "<[^>]+>", with: "", options: .regularExpression
+        )
+        return unescapeHTML(stripped)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     /// 书名规整，对应 `BookHelp.formatBookName`
     public static func formatBookName(_ name: String) -> String {
-        name.replacingOccurrences(
+        stripTags(name).replacingOccurrences(
             of: "^\\s*《?|》?\\s*$",
             with: "",
             options: .regularExpression
@@ -218,7 +231,7 @@ public enum TextFormatter {
 
     /// 作者名规整，去掉「作者：」等前缀，对应 `BookHelp.formatBookAuthor`
     public static func formatBookAuthor(_ author: String) -> String {
-        author.replacingOccurrences(
+        stripTags(author).replacingOccurrences(
             of: "^\\s*(作\\s*者\\s*[:：]?)|(\\s*著\\s*)$",
             with: "",
             options: .regularExpression

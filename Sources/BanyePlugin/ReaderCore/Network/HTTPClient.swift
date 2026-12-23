@@ -197,7 +197,8 @@ public final class HTTPClient: @unchecked Sendable {
         headers: [String: String] = [:],
         charset: String? = nil,
         retry: Int = 0,
-        source: BookSource? = nil
+        source: BookSource? = nil,
+        timeout: TimeInterval? = nil
     ) async throws -> StrResponse {
         // 并发限流
         if let source, let limit = source.concurrentLimit {
@@ -214,6 +215,8 @@ public final class HTTPClient: @unchecked Sendable {
         }
 
         var request = URLRequest(url: requestURL)
+        // 搜索等场景传短超时，慢源/死源不占并发槽
+        if let timeout { request.timeoutInterval = timeout }
         request.httpMethod = method.uppercased()
         for (key, value) in headers {
             request.setValue(value, forHTTPHeaderField: key)

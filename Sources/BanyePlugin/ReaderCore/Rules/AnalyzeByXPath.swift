@@ -117,6 +117,41 @@ public final class AnalyzeByXPath {
         var path = xpath.trimmingCharacters(in: .whitespacesAndNewlines)
         var terminal = Terminal.none
 
+        // `(.//a)[1]` / `(.//a[1]/@href)[1]`：括号包裹后取第 n 个
+        var groupIndex: Int?
+        if path.hasPrefix("(") {
+            var depth = 0
+            var closeIndex: String.Index?
+            var inSingle = false
+            var inDouble = false
+            var i = path.startIndex
+            while i < path.endIndex {
+                let ch = path[i]
+                if ch == "'" && !inDouble { inSingle.toggle() }
+                if ch == "\"" && !inSingle { inDouble.toggle() }
+                if !inSingle && !inDouble {
+                    if ch == "(" { depth += 1 }
+                    if ch == ")" {
+                        depth -= 1
+                        if depth == 0 { closeIndex = i; break }
+                    }
+                }
+                i = path.index(after: i)
+            }
+            if let closeIndex {
+                let inner = String(path[path.index(after: path.startIndex)..<closeIndex])
+                let rest = String(path[path.index(after: closeIndex)...])
+                    .trimmingCharacters(in: .whitespaces)
+                if rest.isEmpty {
+                    path = inner
+                } else if rest.hasPrefix("["), rest.hasSuffix("]"),
+                          let n = Int(rest.dropFirst().dropLast()) {
+                    path = inner
+                    groupIndex = n
+                }
+            }
+        }
+
         // 解析末端取值函数
         let terminalPatterns: [(String, Terminal)] = [
             ("/text()", .text),
@@ -184,6 +219,10 @@ public final class AnalyzeByXPath {
             if current.isEmpty { return ([], terminal) }
         }
 
+        if let groupIndex {
+            let idx = groupIndex - 1
+            current = (idx >= 0 && idx < current.count) ? [current[idx]] : []
+        }
         return (current, terminal)
     }
 
