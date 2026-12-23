@@ -125,7 +125,7 @@ struct BookSourceView: View {
                                 Label("全部停用", systemImage: "xmark.circle")
                             }
                             ShareLink(
-                                item: repo.exportJSON(),
+                                item: exportFileURL(),
                                 preview: SharePreview("书源导出.json")
                             ) {
                                 Label("导出全部", systemImage: "square.and.arrow.up")
@@ -149,7 +149,7 @@ struct BookSourceView: View {
             }
             .fileImporter(
                 isPresented: $showFileImporter,
-                allowedContentTypes: [.json, .text, .plainText]
+                allowedContentTypes: [.json, .text, .plainText, .data, .item]
             ) { result in
                 handleFileImport(result)
             }
@@ -323,6 +323,7 @@ struct BookSourceView: View {
                 Picker("导入方式", selection: $importTab) {
                     Text("网络地址").tag(0)
                     Text("粘贴内容").tag(1)
+                    Text("文件").tag(2)
                 }
                 .pickerStyle(.segmented)
                 .listRowBackground(Color.clear)
@@ -374,6 +375,17 @@ struct BookSourceView: View {
                     } footer: {
                         Text("网络书源仓库可能失效，内置书源可作为兜底")
                     }
+                } else if importTab == 2 {
+                    Section {
+                        Button {
+                            showImport = false
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { showFileImporter = true }
+                        } label: {
+                            Label("选择书源文件（JSON）", systemImage: "folder")
+                        }
+                    } footer: {
+                        Text("选择导出的书源 .json 文件即可导入，.txt 也可以")
+                    }
                 } else {
                     Section {
                         TextEditor(text: $importText)
@@ -397,7 +409,7 @@ struct BookSourceView: View {
                         ProgressView().controlSize(.small)
                     } else {
                         Button("导入") { performImport() }
-                            .disabled(importTab == 0 ? importURL.isEmpty : importText.isEmpty)
+                            .disabled(importTab == 0 ? importURL.isEmpty : (importTab == 1 ? importText.isEmpty : true))
                     }
                 }
             }
@@ -522,13 +534,20 @@ struct BookSourceView: View {
         }
     }
 
+    private func exportFileURL() -> URL {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("书源导出.json")
+        try? repo.exportJSON().write(to: url, atomically: true, encoding: .utf8)
+        return url
+    }
+
     private func handleFileImport(_ result: Result<URL, Error>) {
         switch result {
         case let .success(url):
             // 安全作用域资源，必须成对开关
             let needsStop = url.startAccessingSecurityScopedResource()
             defer { if needsStop { url.stopAccessingSecurityScopedResource() } }
-            guard let text = try? String(contentsOf: url, encoding: .utf8) else {
+            guard let data = try? Data(contentsOf: url),
+                  let text = Self.decodeText(data) else {
                 toastIsError = true
                 toast = "文件读取失败"
                 return
@@ -538,6 +557,15 @@ struct BookSourceView: View {
             toastIsError = true
             toast = error.localizedDescription
         }
+    }
+
+    static func decodeText(_ data: Data) -> String? {
+        var d = data
+        if d.starts(with: [0xEF, 0xBB, 0xBF]) { d = d.dropFirst(3) }
+        if let t = String(data: d, encoding: .utf8) { return t }
+        if let t = String(data: d, encoding: .utf16) { return t }
+        let gb = CFStringConvertEncodingToNSStringEncoding(CFStringEncoding(CFStringEncodings.GB_18030_2000.rawValue))
+        return String(data: d, encoding: String.Encoding(rawValue: gb))
     }
 
     /// 导入随 App 打包的内置书源。

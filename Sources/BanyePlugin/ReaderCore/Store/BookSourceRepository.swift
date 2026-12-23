@@ -227,7 +227,13 @@ public final class BookSourceRepository: ObservableObject {
         if let array = try? JSONSerialization.jsonObject(with: data) as? [Any] {
             items = array
         } else if let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
-            items = [object]
+            if object["bookSourceUrl"] != nil {
+                items = [object]
+            } else {
+                // 字典格式 {名称: 书源}（香色等导出）
+                items = object.values.filter { ($0 as? [String: Any])?["bookSourceUrl"] != nil }
+                if items.isEmpty { items = [object] }
+            }
         } else {
             result.failed = 1
             result.errors.append("不是合法的 JSON 书源格式")
