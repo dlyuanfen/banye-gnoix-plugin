@@ -590,87 +590,79 @@ struct ReaderView: View {
         }
     }
 
-    /// 顶栏（按用户视频）：返回 / 章节名居中 / 换源胶囊 / ··· 菜单
+    /// 顶栏（按用户截图，白色背景）：左返回+书名，右听书耳机/书签/···
     private var topBar: some View {
-        HStack(spacing: DS.Spacing.md) {
+        HStack(spacing: DS.Spacing.lg) {
             Button { shelf.flush(); dismiss() } label: {
-                Image(systemName: "chevron.left").font(.system(size: 17, weight: .medium))
+                HStack(spacing: 6) {
+                    Image(systemName: "chevron.left").font(.system(size: 17, weight: .medium))
+                    Text(book.name).font(.headline).lineLimit(1)
+                }
             }.accessibilityLabel("退出阅读")
             Spacer()
-            Text(chapters[safe: currentIndex]?.title ?? book.name)
-                .font(.subheadline.weight(.medium))
-                .lineLimit(1)
-            Spacer()
-            Button { showSourceSwitch = true } label: {
-                Text("换源")
-                    .font(.system(size: 13, weight: .medium))
-                    .padding(.horizontal, 12).frame(height: 28)
-                    .background(Capsule().fill(Color(.secondarySystemBackground)))
-            }
-            .foregroundStyle(.primary)
-            .accessibilityIdentifier("reader.changeSource")
+            Button { showTTS = true } label: {
+                Image(systemName: tts.isSpeaking && !tts.isPaused ? "headphones.circle.fill" : "headphones")
+                    .font(.system(size: 21))
+            }.accessibilityLabel("听书")
+            Button { addBookmarkHere() } label: {
+                Image(systemName: currentBookmarked ? "bookmark.fill" : "bookmark")
+                    .font(.system(size: 19))
+            }.accessibilityLabel("添加书签")
             Menu {
                 Button { showBookDetail = true } label: { Label("书籍详情", systemImage: "info.circle") }
-                Button { showBookmarks = true } label: { Label("书签", systemImage: "bookmark") }
-                Button { toggleDownload() } label: {
-                    Label(downloadingThis ? "停止下载" : "下载整本",
-                          systemImage: downloadingThis ? "stop.circle" : "arrow.down.circle")
-                }
+                Button { showBookmarks = true } label: { Label("书签列表", systemImage: "bookmark") }
                 Button {
                     UIPasteboard.general.string = reader.pagination?.text(at: reader.pageIndex) ?? ""
                     reader.message = "已复制本页正文"
                 } label: { Label("复制本页正文", systemImage: "doc.on.doc") }
-                Button { showSettings = true } label: { Label("阅读设置", systemImage: "gearshape") }
+                Button { themeId = themeId == "night" ? "paper" : "night" } label: {
+                    Label(themeId == "night" ? "日间模式" : "夜间模式",
+                          systemImage: themeId == "night" ? "sun.max" : "moon")
+                }
             } label: {
-                Image(systemName: "ellipsis.circle").font(.system(size: 20))
-            }
-            .foregroundStyle(.primary)
-            .accessibilityLabel("更多")
+                Image(systemName: "ellipsis").font(.system(size: 19, weight: .medium))
+            }.accessibilityLabel("更多")
         }
+        .foregroundStyle(.black)
         .padding(.horizontal, DS.Spacing.lg)
-        .padding(.vertical, DS.Spacing.sm)
-        .background(.bar)
+        .padding(.vertical, DS.Spacing.md)
+        .background(Color.white)
     }
 
-    /// 底栏（按用户视频）：上一章/下一章 + 进度条 + 目录/听书/夜间/设置
+    /// 底栏（按用户截图，白色背景）：上一章/进度条/下一章 + 目录/缓存/设置/换源
     private var bottomBar: some View {
-        VStack(spacing: DS.Spacing.sm) {
-            HStack {
+        VStack(spacing: DS.Spacing.md) {
+            HStack(spacing: DS.Spacing.md) {
                 Button { goTo(currentIndex - 1) } label: { Text("上一章") }
                     .disabled(currentIndex <= 0)
-                Spacer()
-                Text("\(currentIndex + 1)/\(chapters.count)")
-                    .font(.caption).monospacedDigit().foregroundStyle(.secondary)
-                Spacer()
+                Slider(
+                    value: Binding(
+                        get: { Double(currentIndex) },
+                        set: { goTo(Int($0.rounded())) }
+                    ),
+                    in: 0...Double(max(0, chapters.count - 1)),
+                    step: 1
+                )
+                .tint(.gray)
                 Button { goTo(currentIndex + 1) } label: { Text("下一章") }
                     .disabled(currentIndex >= chapters.count - 1)
             }
             .font(.subheadline)
-            Slider(
-                value: Binding(
-                    get: { Double(currentIndex) },
-                    set: { goTo(Int($0.rounded())) }
-                ),
-                in: 0...Double(max(0, chapters.count - 1)),
-                step: 1
-            )
-            .tint(DS.accent)
             HStack(spacing: 0) {
                 bottomBarButton("目录", "list.bullet") { showCatalog = true }
-                bottomBarButton(tts.isSpeaking ? (tts.isPaused ? "继续听" : "听书中") : "听书",
-                                tts.isSpeaking && !tts.isPaused ? "speaker.wave.2.fill" : "speaker.wave.2") {
-                    showTTS = true
+                bottomBarButton(downloadingThis ? "停止缓存" : "缓存",
+                                downloadingThis ? "stop.circle" : "arrow.down.to.line") {
+                    toggleDownload()
                 }
-                bottomBarButton(themeId == "night" ? "日间" : "夜间",
-                                themeId == "night" ? "sun.max" : "moon") {
-                    themeId = themeId == "night" ? "paper" : "night"
-                }
-                bottomBarButton("设置", "gearshape") { showSettings = true }
+                bottomBarButton("设置", "textformat.size") { showSettings = true }
+                bottomBarButton("换源", "arrow.triangle.2.circlepath") { showSourceSwitch = true }
             }
         }
+        .foregroundStyle(.black)
         .padding(.horizontal, DS.Spacing.lg)
-        .padding(.vertical, DS.Spacing.md)
-        .background(.bar)
+        .padding(.top, DS.Spacing.md)
+        .padding(.bottom, DS.Spacing.sm)
+        .background(Color.white)
     }
 
     private func bottomBarButton(_ title: String, _ icon: String,
@@ -683,7 +675,7 @@ struct ReaderView: View {
             .frame(maxWidth: .infinity)
             .contentShape(Rectangle())
         }
-        .foregroundStyle(.primary)
+        .foregroundStyle(.black)
         .accessibilityLabel(title)
     }
 
