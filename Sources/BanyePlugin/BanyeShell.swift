@@ -20,7 +20,7 @@ public final class BanyePluginEntry: NSObject, GnoixPluginEntryPoint {
 @MainActor
 public final class BanyeModule: GnoixModule {
     public static var descriptor: GnoixModuleDescriptor {
-        GnoixModuleDescriptor(id: "banye", title: "阅读", iconSystemName: "book.fill", order: 51, version: "1.5.0")
+        GnoixModuleDescriptor(id: "banye", title: "阅读", iconSystemName: "book.fill", order: 51, version: "1.5.1")
     }
     public static var capabilities: Set<GnoixCapability> { [.backgroundAudio, .largeCache] }
     private var context: GnoixModuleContext?

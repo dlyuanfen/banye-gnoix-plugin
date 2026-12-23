@@ -66,19 +66,29 @@ public final class TextPagination: @unchecked Sendable {
               layout.fontSize > 0, layout.lineSpacing >= 0 else {
             throw LayoutError.insufficientSpace
         }
-        self.text = text
+        // 防御层：文本章一律不渲染图片（防盗链占位图叠满整页），
+        // 即使上层锚点残留也不画；占位符一并去掉。
+        let meaningful = text.unicodeScalars.filter {
+            !CharacterSet.whitespacesAndNewlines.contains($0) && $0 != "\u{FFFC}"
+        }.count
+        if meaningful >= 20 {
+            self.text = text.replacingOccurrences(of: "\u{FFFC}", with: "")
+            self.images = []
+        } else {
+            self.text = text
+            self.images = images
+        }
         self.layout = layout
-        self.images = images
         let paragraph = NSMutableParagraphStyle()
         paragraph.lineSpacing = layout.lineSpacing
         paragraph.lineBreakMode = .byWordWrapping
-        let attributed = NSMutableAttributedString(string: text, attributes: [
+        let attributed = NSMutableAttributedString(string: self.text, attributes: [
             .font: PageLayout.font(name: layout.fontName, size: layout.fontSize),
             .paragraphStyle: paragraph,
             NSAttributedString.Key(kCTForegroundColorFromContextAttributeName as String): true
         ])
         // 为图片占位符设置 CTRunDelegate，使其占据固定行高，正文不重叠
-        for image in images where image.offset >= 0 && image.offset < (text as NSString).length {
+        for image in self.images where image.offset >= 0 && image.offset < (self.text as NSString).length {
             let delegate = ImageRunDelegate.make(height: Self.imagePlaceholderHeight)
             attributed.addAttribute(
                 NSAttributedString.Key(kCTRunDelegateAttributeName as String),
@@ -88,7 +98,7 @@ public final class TextPagination: @unchecked Sendable {
         }
         framesetter = CTFramesetterCreateWithAttributedString(attributed)
         let path = CGPath(rect: CGRect(x: 0, y: 0, width: layout.width, height: layout.height), transform: nil)
-        let source = text as NSString
+        let source = self.text as NSString
         var pages: [NSRange] = []
         var offset = 0
         while offset < source.length {

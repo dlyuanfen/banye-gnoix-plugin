@@ -85,7 +85,12 @@ public final class BookshelfRepository: ObservableObject {
     public init(fileName: String = "bookshelf.json", directory: URL? = nil) {
         let root = directory ?? AppPaths.documents
         self.fileURL = root.appendingPathComponent(fileName)
-        self.cacheDirectory = root.appendingPathComponent("content", isDirectory: true)
+        // 缓存版本失效：旧版缓存的章节含防盗链图片，换目录强制重拉，旧目录后台删除
+        self.cacheDirectory = root.appendingPathComponent("content-v2", isDirectory: true)
+        let legacyCache = root.appendingPathComponent("content", isDirectory: true)
+        DispatchQueue.global(qos: .utility).async {
+            try? FileManager.default.removeItem(at: legacyCache)
+        }
         try? FileManager.default.createDirectory(at: cacheDirectory, withIntermediateDirectories: true)
         load()
         // 独立扫描，冷启动打开上次阅读的章节时无需等待扫描结束。

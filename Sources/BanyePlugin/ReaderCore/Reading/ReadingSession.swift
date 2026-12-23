@@ -32,6 +32,7 @@ public final class ReadingSession: ObservableObject {
     public func clearCache() {
         contents.removeAll()
         paginationCache.removeAll()
+        anchorsByChapter.removeAll()
     }
     private var requests: [Int: (id: UUID, task: Task<String, Error>)] = [:]
     private var prefetchTask: Task<Void, Never>?
