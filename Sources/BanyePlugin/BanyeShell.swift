@@ -54,8 +54,9 @@ final class BanyeChromeState: ObservableObject {
     @Published var isReading = false
     /// 右上角菜单「本地导入」触发书架文件选择器（计数变化即触发）
     @Published var importRequest = 0
-    /// 书籍详情页打开时隐藏顶部导航（详情页全屏、自带返回）
-    @Published var detailOpen = false
+    /// 书籍详情页打开计数：>0 时隐藏壳顶部导航（详情页全屏、只留自带二级栏）。
+    /// 用计数不用 Bool：阅读页里再开详情时，底层详情 onDisappear 不会误恢复顶栏。
+    @Published var detailOpenCount = 0
     /// 书架列表模式（false=网格，true=列表），右上角四格图标切换
     @Published var shelfListMode = false
     private init() {}
@@ -85,7 +86,7 @@ struct BanyeRootView: View {
         // 顶部导航毛玻璃：safeAreaInset 让书架/发现内容向上滑时从导航栏
         // 底下穿过，被 topBar 的 material 背景模糊遮住，不与导航文字重叠看清。
         .safeAreaInset(edge: .top, spacing: 0) {
-            if !chrome.detailOpen { topBar }
+            if chrome.detailOpenCount == 0 { topBar }
         }
         .background(Color(light: .white, dark: .black).ignoresSafeArea())
         // 搜索向上弹出 sheet，下拉关闭（按用户视频），不做整页跳转

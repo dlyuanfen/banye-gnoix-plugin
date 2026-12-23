@@ -214,12 +214,11 @@ struct ReaderView: View {
             selectTextSheet.presentationDetents([.large]).presentationDragIndicator(.visible)
         }
         .sheet(isPresented: $showSettings) { settingsSheet.presentationDetents([.large]).presentationDragIndicator(.visible) }
-        .sheet(isPresented: $showBookDetail) {
+        .fullScreenCover(isPresented: $showBookDetail) {
             BookDetailView(book: book)
                 .environmentObject(BookSourceRepository.shared)
                 .environmentObject(BookshelfRepository.shared)
                 .environmentObject(DownloadManager.shared)
-                .presentationDetents([.large]).presentationDragIndicator(.visible)
         }
         .sheet(isPresented: $showTTS) { ttsSheet.presentationDetents([.large]).presentationDragIndicator(.visible) }
         .sheet(isPresented: $showCatalog) { catalogSheet.presentationDetents([.large]).presentationDragIndicator(.visible) }

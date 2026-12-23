@@ -55,13 +55,11 @@ struct SearchView: View {
                     progressBar
                 }
             }
-            .sheet(item: $selectedBook) { book in
+            .fullScreenCover(item: $selectedBook) { book in
                 BookDetailView(book: book)
                     .environmentObject(BookSourceRepository.shared)
                     .environmentObject(BookshelfRepository.shared)
                     .environmentObject(DownloadManager.shared)
-                    .presentationDetents([.large])
-                    .presentationDragIndicator(.visible)
             }
             .toast($toast)
             // 支持 yuedu://search?q=关键词 深链直达搜索，

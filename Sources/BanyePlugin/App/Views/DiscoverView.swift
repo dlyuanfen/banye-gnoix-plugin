@@ -86,13 +86,11 @@ struct DiscoverView: View {
             }
             .background(DiscoverBackground())
             .navigationBarHidden(true)
-            .sheet(item: $selectedBook) { book in
+            .fullScreenCover(item: $selectedBook) { book in
                 BookDetailView(book: book)
                     .environmentObject(BookSourceRepository.shared)
                     .environmentObject(BookshelfRepository.shared)
                     .environmentObject(DownloadManager.shared)
-                    .presentationDetents([.large])
-                    .presentationDragIndicator(.visible)
             }
             .sheet(isPresented: $showSourcePicker) { sourcePicker.presentationDetents([.medium, .large]).presentationDragIndicator(.visible) }
         }

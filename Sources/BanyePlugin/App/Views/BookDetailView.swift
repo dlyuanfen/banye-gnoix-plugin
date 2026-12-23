@@ -65,8 +65,8 @@ struct BookDetailView: View {
             .padding(.horizontal, 14).padding(.vertical, 6)
             .background(AppBackground())
         }
-        .onAppear { chrome.detailOpen = true }
-        .onDisappear { chrome.detailOpen = false }
+        .onAppear { chrome.detailOpenCount += 1 }
+        .onDisappear { chrome.detailOpenCount = max(0, chrome.detailOpenCount - 1) }
         .task { await loadAll(force: false) }
         .onChange(of: downloader.notice) { _, notice in
             guard let notice, notice.bookUrl == detail.bookUrl, readingChapter == nil else { return }

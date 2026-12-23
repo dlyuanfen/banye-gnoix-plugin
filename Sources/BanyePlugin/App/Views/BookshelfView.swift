@@ -37,13 +37,11 @@ struct BookshelfView: View {
                     .environmentObject(BookshelfRepository.shared)
                     .environmentObject(DownloadManager.shared)
             }
-            .sheet(item: $selectedBook) { book in
+            .fullScreenCover(item: $selectedBook) { book in
                 BookDetailView(book: book)
                     .environmentObject(BookSourceRepository.shared)
                     .environmentObject(BookshelfRepository.shared)
                     .environmentObject(DownloadManager.shared)
-                    .presentationDetents([.large])
-                    .presentationDragIndicator(.visible)
             }
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
