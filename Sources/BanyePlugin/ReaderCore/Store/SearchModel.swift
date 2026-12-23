@@ -34,7 +34,7 @@ public struct AggregatedBook: Identifiable, Sendable, Hashable {
 /// 多书源聚合搜索模型。
 ///
 /// 行为要点：
-/// - 高并发搜索所有启用书源（默认 32），单源请求超时 6 秒、整体上限 9 秒，
+/// - 高并发搜索所有启用书源（默认 64），单源请求超时 6 秒、整体上限 9 秒，
 ///   慢源/死源直接跳过不占槽（上千源时低并发+长超时会几十秒不出结果）
 /// - 排序优先：验证可用 > 权重高 > 响应快；验证不可用排最后；
 ///   无 searchUrl/列表规则的源直接跳过不计数
@@ -89,7 +89,7 @@ public final class SearchModel: ObservableObject {
     }
 
     /// 开始搜索。重复调用会取消上一轮。
-    public func search(keyword: String, sources: [BookSource], maxConcurrent: Int = 32) {
+    public func search(keyword: String, sources: [BookSource], maxConcurrent: Int = 64) {
         cancel()
         let trimmed = keyword.trimmingCharacters(in: .whitespacesAndNewlines)
 
