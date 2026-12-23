@@ -20,7 +20,7 @@ public final class BanyePluginEntry: NSObject, GnoixPluginEntryPoint {
 @MainActor
 public final class BanyeModule: GnoixModule {
     public static var descriptor: GnoixModuleDescriptor {
-        GnoixModuleDescriptor(id: "banye", title: "半页", iconSystemName: "book.fill", order: 51, version: "1.0.0")
+        GnoixModuleDescriptor(id: "banye", title: "半页", iconSystemName: "book.fill", order: 51, version: "1.1.0")
     }
     public static var capabilities: Set<GnoixCapability> { [.backgroundAudio, .largeCache] }
     private var context: GnoixModuleContext?
@@ -52,6 +52,8 @@ enum BanyePage: Int { case shelf, discover, search, sources, settings }
 final class BanyeChromeState: ObservableObject {
     static let shared = BanyeChromeState()
     @Published var isReading = false
+    /// 右上角菜单「本地导入」触发书架文件选择器（计数变化即触发）
+    @Published var importRequest = 0
     private init() {}
     func setReading(_ value: Bool) {
         guard isReading != value else { return }
@@ -61,50 +63,37 @@ final class BanyeChromeState: ObservableObject {
 }
 
 struct BanyeRootView: View {
-    @EnvironmentObject private var shelf: BookshelfRepository
     @State private var page: BanyePage = .shelf
     @State private var visited: Set<BanyePage> = [.shelf]
     @State private var pendingSearch: String?
-    @State private var showHouseMenu = false
-    @State private var resume: ResumeSession?
+    @State private var showSearch = false
     @ObservedObject private var chrome = BanyeChromeState.shared
-    @State private var cachedResume: BookshelfRepository.ResumeTarget?
 
     var body: some View {
-        ZStack(alignment: .bottom) {
-            VStack(spacing: 0) {
-                topBar
-                ZStack {
-                    pageView(.shelf) { BookshelfView() }
-                    pageView(.discover) {
-                        DiscoverView { keyword in pendingSearch = keyword; page = .search }
-                    }
-                    pageView(.search) { SearchView(pendingKeyword: $pendingSearch) }
-                    pageView(.sources) { BookSourceView() }
-                    pageView(.settings) { SettingsView() }
+        VStack(spacing: 0) {
+            topBar
+            ZStack {
+                pageView(.shelf) { BookshelfView(onDiscover: { page = .discover }) }
+                pageView(.discover) {
+                    DiscoverView { keyword in pendingSearch = keyword; showSearch = true }
                 }
+                pageView(.sources) { BookSourceView() }
+                pageView(.settings) { SettingsView() }
             }
-            // 底胶囊常驻挂载，只切透明度/命中：移除/插入会触发布局重算，
-            // 退出阅读转场中途重新插入正是底栏抖动/不回来的来源。
-            bottomCapsule
-                .opacity(chrome.isReading ? 0 : 1)
-                .allowsHitTesting(!chrome.isReading)
-                .accessibilityHidden(chrome.isReading)
         }
-        .fullScreenCover(item: $resume) { session in
-            ReaderHostView(book: session.target.book, chapters: session.target.chapters,
-                           startIndex: session.target.chapterIndex,
-                           startPosition: session.target.position) { _, _ in }
+        .background(Color(light: .white, dark: .black).ignoresSafeArea())
+        // 搜索向上弹出 sheet，下拉关闭（按用户视频），不做整页跳转
+        .sheet(isPresented: $showSearch) {
+            SearchView(pendingKeyword: $pendingSearch, onBack: { showSearch = false })
                 .environmentObject(BookSourceRepository.shared)
                 .environmentObject(BookshelfRepository.shared)
                 .environmentObject(DownloadManager.shared)
+                .presentationDetents([.large])
+                .presentationDragIndicator(.visible)
         }
         .environmentObject(chrome)
-        .onAppear { chrome.setReading(false); refreshResume() }
+        .onAppear { chrome.setReading(false) }
         .onChange(of: page) { _, newPage in visited.insert(newPage) }
-        .onChange(of: chrome.isReading) { _, reading in
-            if !reading { refreshResume() }
-        }
     }
 
     @ViewBuilder
@@ -119,128 +108,72 @@ struct BanyeRootView: View {
         }
     }
 
-    // 顶部：左圆形搜索、中间书架/发现分段、右菜单+•••胶囊（按用户截图，无书海）
+    // 顶部小导航（按用户视频）：左小搜索圆、中间小分段书架/发现（无书海）、
+    // 右上小胶囊（网格+···），原小房子内容全部集成到右上角菜单。
     private var topBar: some View {
-        HStack(spacing: 12) {
-            Button { page = .search } label: {
+        HStack(spacing: 10) {
+            Button { showSearch = true } label: {
                 Image(systemName: "magnifyingglass")
-                    .font(.system(size: 20, weight: .medium))
-                    .frame(width: 52, height: 52)
+                    .font(.system(size: 16, weight: .medium))
+                    .frame(width: 40, height: 40)
                     .background(Circle().fill(Color(.secondarySystemBackground)))
             }
             .foregroundStyle(.primary)
+            .accessibilityLabel("搜索")
             Spacer()
             HStack(spacing: 2) {
                 segmentButton("书架", .shelf)
                 segmentButton("发现", .discover)
             }
-            .padding(4)
+            .padding(3)
             .background(Capsule().fill(Color(.secondarySystemBackground)))
             Spacer()
-            HStack(spacing: 18) {
+            HStack(spacing: 16) {
                 Menu {
+                    Button { page = .shelf } label: { Label("书架", systemImage: "books.vertical") }
+                    Button { page = .discover } label: { Label("发现", systemImage: "sparkles") }
+                    Button { showSearch = true } label: { Label("搜索", systemImage: "magnifyingglass") }
                     Button { page = .sources } label: { Label("书源管理", systemImage: "square.stack.3d.up") }
+                    Button {
+                        page = .shelf
+                        chrome.importRequest += 1
+                    } label: { Label("本地导入 TXT/EPUB", systemImage: "square.and.arrow.down") }
                     Button { page = .settings } label: { Label("设置", systemImage: "gearshape") }
                 } label: {
-                    Image(systemName: "line.3.horizontal").font(.system(size: 20, weight: .medium))
+                    Image(systemName: "square.grid.2x2").font(.system(size: 16, weight: .medium))
                 }
+                .accessibilityLabel("菜单")
                 Menu {
-                    Button { page = .search } label: { Label("搜索", systemImage: "magnifyingglass") }
+                    Button { showSearch = true } label: { Label("搜索", systemImage: "magnifyingglass") }
+                    Button { page = .sources } label: { Label("书源管理", systemImage: "square.stack.3d.up") }
+                    Button {
+                        page = .shelf
+                        chrome.importRequest += 1
+                    } label: { Label("本地导入", systemImage: "plus") }
                     Button { page = .settings } label: { Label("设置", systemImage: "gearshape") }
                 } label: {
-                    Image(systemName: "ellipsis.circle").font(.system(size: 24))
+                    Image(systemName: "ellipsis.circle").font(.system(size: 19))
                 }
+                .accessibilityLabel("更多")
             }
             .foregroundStyle(.primary)
-            .padding(.horizontal, 18)
-            .frame(height: 52)
+            .padding(.horizontal, 14)
+            .frame(height: 40)
             .background(Capsule().fill(Color(.secondarySystemBackground)))
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 8)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 6)
     }
 
     private func segmentButton(_ title: String, _ p: BanyePage) -> some View {
         Button { page = p } label: {
             Text(title)
-                .font(.system(size: 17, weight: page == p ? .semibold : .regular))
+                .font(.system(size: 14, weight: page == p ? .semibold : .regular))
                 .foregroundStyle(page == p ? Color.primary : Color.secondary)
-                .padding(.horizontal, 22)
-                .frame(height: 40)
-                .background(Capsule().fill(page == p ? Color(.systemBackground) : Color.clear))
-        }
-    }
-
-    // 底部：继续阅读短胶囊 + 小房子同排等高、约 1mm 间隔
-    private var bottomCapsule: some View {
-        HStack(spacing: 6) {
-            Button {
-                if let target = cachedResume {
-                    resume = ResumeSession(target: target)
-                } else { page = .shelf }
-            } label: {
-                HStack(spacing: 8) {
-                    Image(systemName: "book.pages").font(.system(size: 15))
-                    Text(continueTitle).font(.system(size: 15, weight: .medium)).lineLimit(1)
-                    Spacer(minLength: 0)
-                }
                 .padding(.horizontal, 16)
-                .frame(height: 52)
-                .background(Capsule().fill(.regularMaterial))
-                .overlay(Capsule().strokeBorder(Color.primary.opacity(0.08)))
-            }
-            .foregroundStyle(.primary)
-            Button { showHouseMenu = true } label: {
-                Image(systemName: "house.fill")
-                    .font(.system(size: 20))
-                    .frame(width: 52, height: 52)
-                    .background(Capsule().fill(.regularMaterial))
-                    .overlay(Capsule().strokeBorder(Color.primary.opacity(0.08)))
-            }
-            .foregroundStyle(.primary)
-            .confirmationDialog("半页", isPresented: $showHouseMenu, titleVisibility: .hidden) {
-                Button("书架") { page = .shelf }
-                Button("搜索") { page = .search }
-                Button("书源") { page = .sources }
-                Button("设置") { page = .settings }
-                Button("取消", role: .cancel) {}
-            }
-        }
-        .padding(.horizontal, 16)
-        .padding(.bottom, 8)
-    }
-
-    private var continueTitle: String {
-        if let target = cachedResume {
-            return "继续阅读 · \(target.book.name)"
-        }
-        return "继续阅读"
-    }
-
-    /// resumeCandidate() 会同步读盘解码整本目录，绝不能在 body 里调（每次渲染都读）。
-    /// 只在出现/退出阅读时刷新缓存，读盘放后台。
-    private func refreshResume() {
-        let repository = shelf
-        guard let entry = shelf.books
-            .filter({ $0.lastReadAt != nil })
-            .max(by: { ($0.lastReadAt ?? .distantPast) < ($1.lastReadAt ?? .distantPast) })
-        else { cachedResume = nil; return }
-        Task.detached(priority: .utility) {
-            let chapters = repository.loadChapters(for: entry.book.bookUrl)
-            guard !chapters.isEmpty else {
-                await MainActor.run { cachedResume = nil }
-                return
-            }
-            let index = max(0, min(entry.book.durChapterIndex, chapters.count - 1))
-            let target = BookshelfRepository.ResumeTarget(
-                book: entry.book, chapters: chapters,
-                chapterIndex: index, position: max(0, entry.book.durChapterPos))
-            await MainActor.run { cachedResume = target }
+                .frame(height: 30)
+                .background(Capsule().fill(page == p ? Color(.systemBackground) : Color.clear))
+                .shadow(color: page == p ? Color.black.opacity(0.08) : .clear, radius: 2, y: 1)
         }
     }
-}
-
-struct ResumeSession: Identifiable {
-    let target: BookshelfRepository.ResumeTarget
-    var id: String { target.book.bookUrl }
 }

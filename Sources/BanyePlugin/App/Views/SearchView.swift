@@ -9,6 +9,8 @@ struct SearchView: View {
     /// 来自发现页的待搜索关键词；切到本 Tab 后消费并清空。
     /// 默认 .constant(nil) 使其他调用方（如深链）无需关心此入参。
     var pendingKeyword: Binding<String?> = .constant(nil)
+    /// 返回书架（壳层页面切换）；nil 时不显示返回按钮
+    var onBack: (() -> Void)?
 
     @State private var input = ""
     @State private var selectedBook: Book?
@@ -36,6 +38,16 @@ struct SearchView: View {
             }
             .background(AppBackground())
             .navigationTitle("搜索")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                if let onBack {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button { onBack() } label: {
+                            Label("书架", systemImage: "chevron.left")
+                        }
+                    }
+                }
+            }
             .searchable(text: $input, prompt: "书名 / 作者")
             .onSubmit(of: .search) { startSearch(input) }
             .safeAreaInset(edge: .top) {

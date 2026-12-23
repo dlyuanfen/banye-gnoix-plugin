@@ -20,6 +20,19 @@ public final class ReadingSession: ObservableObject {
     private var progress: (@MainActor (Int, Int) -> Void)?
     private var generation = UUID()
     private var contents: [Int: String] = [:]
+    /// 相邻章预计算分页缓存（key 含排版参数）：跨章翻页直接命中，
+    /// 不再等正文加载+重新排版，是翻页卡顿的主要优化。
+    private var paginationCache: [String: TextPagination] = [:]
+
+    private func cacheKey(_ chapter: Int, _ layout: PageLayout) -> String {
+        "\(chapter)|\(layout.width)x\(layout.height)|\(layout.fontSize)|\(layout.lineSpacing)|\(layout.fontName)"
+    }
+
+    /// 清空正文与分页缓存（过滤规则变化后强制重新加载当前章）
+    public func clearCache() {
+        contents.removeAll()
+        paginationCache.removeAll()
+    }
     private var requests: [Int: (id: UUID, task: Task<String, Error>)] = [:]
     private var prefetchTask: Task<Void, Never>?
     var loadTask: Task<Void, Never>?
@@ -109,9 +122,20 @@ public final class ReadingSession: ObservableObject {
         prefetchTask?.cancel()
         chapterIndex = chapter
         anchor = offset
+        errorMessage = nil
+        // 预计算分页命中：同步上屏，无加载态、无重排版
+        if let cached = paginationCache[cacheKey(chapter, layout)] {
+            pagination = cached
+            pageIndex = cached.page(containing: offset)
+            anchor = offset == Int.max ? cached.ranges[pageIndex].location
+                : min(offset, max(0, (cached.text as NSString).length - 1))
+            isLoading = false
+            progress?(chapter, anchor)
+            prefetchAdjacent(chapter: chapter, layout: layout)
+            return
+        }
         pagination = nil
         pageIndex = 0
-        errorMessage = nil
         isLoading = true
         trimCache()
         loadTask = Task {
@@ -127,21 +151,41 @@ public final class ReadingSession: ObservableObject {
                 } onCancel: { calculation.cancel() }
                 guard generation == token, !Task.isCancelled else { return }
                 pagination = pages
+                paginationCache[cacheKey(chapter, layout)] = pages
                 pageIndex = pages.page(containing: offset)
                 anchor = offset == Int.max ? pages.ranges[pageIndex].location : min(offset, max(0, (text as NSString).length - 1))
                 isLoading = false
                 progress?(chapter, anchor)
-                prefetchTask = Task {
-                    for index in [chapter + 1, chapter - 1] where (0..<chapterCount).contains(index) {
-                        guard !Task.isCancelled else { return }
-                        _ = try? await content(at: index)
-                    }
-                }
+                prefetchAdjacent(chapter: chapter, layout: layout)
             } catch {
                 guard generation == token, !Task.isCancelled else { return }
                 isLoading = false
                 errorMessage = error.localizedDescription
                 JSLog.shared.append("正文加载或分页失败（第\(chapter + 1)章）")
+            }
+        }
+    }
+
+    /// 后台预取相邻章正文并预计算分页，跨章翻页时直接命中缓存。
+    private func prefetchAdjacent(chapter: Int, layout: PageLayout) {
+        prefetchTask?.cancel()
+        prefetchTask = Task(priority: .utility) {
+            for index in [chapter + 1, chapter - 1] where (0..<chapterCount).contains(index) {
+                guard !Task.isCancelled else { return }
+                let key = cacheKey(index, layout)
+                if paginationCache[key] != nil { continue }
+                guard let text = try? await content(at: index), !Task.isCancelled else { continue }
+                let images = anchorsByChapter[index] ?? []
+                let pages = await Task.detached(priority: .utility) {
+                    try? TextPagination(text: text, layout: layout, images: images)
+                }.value
+                guard !Task.isCancelled, let pages else { continue }
+                paginationCache[key] = pages
+                // 只保留当前章 ±1 的分页缓存，防内存膨胀
+                paginationCache = paginationCache.filter { entry in
+                    guard let ch = Int(entry.key.prefix(while: { $0 != "|" })) else { return false }
+                    return abs(ch - chapterIndex) <= 1
+                }
             }
         }
     }

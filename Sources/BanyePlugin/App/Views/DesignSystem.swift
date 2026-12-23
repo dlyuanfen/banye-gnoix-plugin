@@ -143,15 +143,9 @@ struct GlassCardStyle: ViewModifier {
 /// 全 App 通用的清透渐变背景，衬托毛玻璃卡片的轻质感。
 struct AppBackground: View {
     var body: some View {
-        LinearGradient(
-            colors: [
-                DS.accent.opacity(0.30),
-                Color(light: .init(hex: 0xEAF1F0), dark: .init(hex: 0x0C1413)),
-                Color(light: .init(hex: 0xF6F6F8), dark: .init(hex: 0x000000))
-            ],
-            startPoint: .top, endPoint: .bottom
-        )
-        .ignoresSafeArea()
+        // 用户要求主界面白色背景（深色模式下为纯黑）
+        Color(light: .white, dark: .black)
+            .ignoresSafeArea()
     }
 }
 

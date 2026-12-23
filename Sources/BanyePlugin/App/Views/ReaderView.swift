@@ -56,8 +56,14 @@ struct ReaderView: View {
     @AppStorage("reader.fontName") private var fontName = "Songti SC"
     /// 阅读页内亮度覆盖，0 = 不变暗，最多压暗到 0.55
     @AppStorage("reader.dim") private var dim: Double = 0
-    /// 阅读模式：false = 翻页，true = 上下滚动
-    @AppStorage("reader.scrollMode") private var scrollMode = false
+    /// 翻页方式：scroll 滚动 / slide 滑动 / cover 覆盖 / simulation 仿真
+    @AppStorage("reader.pageTurnMode") private var pageTurnMode = "slide"
+    private var scrollMode: Bool { pageTurnMode == "scroll" }
+    /// 广告过滤：开关 + 自定义过滤词（每行一个，命中整行删除或删词）
+    @AppStorage("reader.filterEnabled") private var filterEnabled = true
+    @AppStorage("reader.filterWords") private var filterWords = ""
+    /// 沉浸阅读：隐藏章节标题与底部状态行
+    @AppStorage("reader.immersive") private var immersive = false
     @ObservedObject private var chrome = BanyeChromeState.shared
     @ObservedObject private var tts = BanyeTTS.shared
     @State private var showBookmarks = false
@@ -69,6 +75,8 @@ struct ReaderView: View {
     @State private var showSettings = false
     @State private var showCatalog = false
     @State private var showSourceSwitch = false
+    @State private var showTTS = false
+    private let progressThrottle = ProgressThrottle()
     @GestureState private var dragTranslation: CGSize = .zero
     @State private var settlingOffset: Double?
     @State private var settlingID = UUID()
@@ -115,12 +123,14 @@ struct ReaderView: View {
             ZStack {
                 theme.background.ignoresSafeArea()
                 VStack(spacing: 12) {
+                    if !immersive {
                     Text(chapters[safe: currentIndex]?.title ?? "正文")
                         .font(.caption).foregroundStyle(theme.text.opacity(0.6))
                         .lineLimit(1)
                         .frame(height: 20)
                         // 与正文左边缘对齐，不再居中
                         .frame(maxWidth: .infinity, alignment: .leading)
+                    }
                     if scrollMode {
                         scrollReader(layout: layout)
                             .frame(width: layout.width, height: layout.height)
@@ -128,6 +138,7 @@ struct ReaderView: View {
                         page(layout: layout)
                             .frame(width: layout.width, height: layout.height)
                     }
+                    if !immersive {
                     HStack {
                         // 目录位置，不写成"第 N 章"：书源目录含卷末感言等非正文条目，
                         // 位置序号与标题里的作品章号本就不同，并列显示会被误读为错位。
@@ -147,6 +158,7 @@ struct ReaderView: View {
                     }
                     .font(.caption2).monospacedDigit()
                     .foregroundStyle(theme.text.opacity(0.6)).frame(height: 16)
+                    }
                 }
                 .padding(.horizontal, margin).padding(.vertical, 12)
                 // 阅读页调光：纯黑覆盖层压暗，不影响点击（allowsHitTesting false）
@@ -181,6 +193,7 @@ struct ReaderView: View {
         .onDisappear {
             resetDrag()
             UIApplication.shared.isIdleTimerDisabled = false
+            progressThrottle.flush(shelf: shelf, bookUrl: book.bookUrl, chapters: chapters)
             reader.stop()
             shelf.flush()
             settleSession()
@@ -210,6 +223,7 @@ struct ReaderView: View {
             }
         }
         .sheet(isPresented: $showSettings) { settingsSheet }
+        .sheet(isPresented: $showTTS) { ttsSheet }
         .sheet(isPresented: $showCatalog) { catalogSheet }
         .sheet(isPresented: $showBookmarks) { bookmarksSheet }
         .sheet(isPresented: $showSourceSwitch) {
@@ -405,7 +419,9 @@ struct ReaderView: View {
                 }
                 .frame(width: layout.width, height: layout.height)
                 .background(theme.background)
-                .offset(x: Double(relative) * layout.width + offset)
+                .offset(x: pageOffset(relative: relative, offset: offset, width: layout.width))
+                .shadow(color: shadowOpacity(relative: relative, offset: offset),
+                        radius: pageTurnMode == "simulation" ? 14 : 6, x: -4)
                 .accessibilityHidden(relative != 0)
             }
         }
@@ -424,6 +440,28 @@ struct ReaderView: View {
             .accessibilityAction(named: Text("复制本页正文")) {
                 UIPasteboard.general.string = pages.text(at: pageNumber)
             }
+    }
+
+    /// 各翻页方式的页位移：滑动=三页联动；覆盖/仿真=当前页不动，
+    /// 下一页从右盖入、上一页从左盖入（仿真带更深阴影模拟纸页）。
+    private func pageOffset(relative: Int, offset: Double, width: Double) -> Double {
+        switch pageTurnMode {
+        case "cover", "simulation":
+            if offset < 0 { // 向左拖：下一页盖入
+                return relative == 1 ? width + offset : (relative == 0 ? 0 : -width)
+            } else if offset > 0 { // 向右拖：上一页盖入
+                return relative == -1 ? -width + offset : (relative == 0 ? 0 : width)
+            }
+            return Double(relative) * width
+        default: // slide
+            return Double(relative) * width + offset
+        }
+    }
+
+    private func shadowOpacity(relative: Int, offset: Double) -> Color {
+        guard pageTurnMode == "cover" || pageTurnMode == "simulation", offset != 0 else { return .clear }
+        let moving = (offset < 0 && relative == 1) || (offset > 0 && relative == -1)
+        return moving ? Color.black.opacity(pageTurnMode == "simulation" ? 0.28 : 0.16) : .clear
     }
 
     // MARK: - 整本下载（阅读页入口）
@@ -524,102 +562,196 @@ struct ReaderView: View {
         }
     }
 
+    /// 顶栏（按用户视频）：返回 / 章节名居中 / 换源胶囊 / ··· 菜单
     private var topBar: some View {
-        HStack(spacing: DS.Spacing.lg) {
+        HStack(spacing: DS.Spacing.md) {
             Button { shelf.flush(); dismiss() } label: {
-                Image(systemName: "chevron.left")
+                Image(systemName: "chevron.left").font(.system(size: 17, weight: .medium))
             }.accessibilityLabel("退出阅读")
-            VStack(alignment: .leading, spacing: 2) {
-                Text(book.name)
-                    .font(.subheadline.weight(.medium))
-                    .lineLimit(1)
-                if downloadingThis {
-                    let progress = downloader.progress
-                    Text("下载中 \(progress.handled)/\(progress.total)")
-                        .font(.caption2).monospacedDigit()
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
-            }
             Spacer()
-            if !downloadingThis, shelf.cachedChapters(for: book.bookUrl).isComplete(total: chapters.count) {
-                Image(systemName: "checkmark.circle.fill")
-                    .foregroundStyle(.green)
-                    .accessibilityLabel("已缓存全本")
-            } else {
-                Button { toggleDownload() } label: {
-                    Image(systemName: downloadingThis ? "stop.circle.fill" : "arrow.down.circle")
-                        .foregroundStyle(downloadingThis ? DS.highlight : DS.accent)
-                }
-                .accessibilityLabel(downloadingThis ? "停止下载" : "下载整本")
-            }
+            Text(chapters[safe: currentIndex]?.title ?? book.name)
+                .font(.subheadline.weight(.medium))
+                .lineLimit(1)
+            Spacer()
             Button { showSourceSwitch = true } label: {
-                Label("换源", systemImage: "arrow.triangle.swap")
-                    .font(.subheadline)
-            }.accessibilityIdentifier("reader.changeSource")
-            Button {
-                if tts.isSpeaking { tts.togglePause() }
-                else if let text = shelf.loadContent(bookUrl: book.bookUrl, chapterIndex: currentIndex) {
-                    tts.speak(title: chapters[safe: currentIndex]?.title ?? book.name, text: text)
+                Text("换源")
+                    .font(.system(size: 13, weight: .medium))
+                    .padding(.horizontal, 12).frame(height: 28)
+                    .background(Capsule().fill(Color(.secondarySystemBackground)))
+            }
+            .foregroundStyle(.primary)
+            .accessibilityIdentifier("reader.changeSource")
+            Menu {
+                Button { showBookmarks = true } label: { Label("书签", systemImage: "bookmark") }
+                Button { toggleDownload() } label: {
+                    Label(downloadingThis ? "停止下载" : "下载整本",
+                          systemImage: downloadingThis ? "stop.circle" : "arrow.down.circle")
                 }
+                Button {
+                    UIPasteboard.general.string = reader.pagination?.text(at: reader.pageIndex) ?? ""
+                    reader.message = "已复制本页正文"
+                } label: { Label("复制本页正文", systemImage: "doc.on.doc") }
+                Button { showSettings = true } label: { Label("阅读设置", systemImage: "gearshape") }
             } label: {
-                Image(systemName: tts.isSpeaking && !tts.isPaused ? "pause.circle" : "headphones")
-            }.accessibilityLabel("听书")
-            Button { showBookmarks = true } label: {
-                Image(systemName: "bookmark")
-            }.accessibilityLabel("书签")
-            Button { showCatalog = true } label: {
-                Image(systemName: "list.bullet")
-            }.accessibilityLabel("目录")
-            Button { showSettings = true } label: {
-                Image(systemName: "textformat.size")
-            }.accessibilityLabel("阅读设置")
+                Image(systemName: "ellipsis.circle").font(.system(size: 20))
+            }
+            .foregroundStyle(.primary)
+            .accessibilityLabel("更多")
+        }
+        .padding(.horizontal, DS.Spacing.lg)
+        .padding(.vertical, DS.Spacing.sm)
+        .background(.bar)
+    }
+
+    /// 底栏（按用户视频）：上一章/下一章 + 进度条 + 目录/听书/夜间/设置
+    private var bottomBar: some View {
+        VStack(spacing: DS.Spacing.sm) {
+            HStack {
+                Button { goTo(currentIndex - 1) } label: { Text("上一章") }
+                    .disabled(currentIndex <= 0)
+                Spacer()
+                Text("\(currentIndex + 1)/\(chapters.count)")
+                    .font(.caption).monospacedDigit().foregroundStyle(.secondary)
+                Spacer()
+                Button { goTo(currentIndex + 1) } label: { Text("下一章") }
+                    .disabled(currentIndex >= chapters.count - 1)
+            }
+            .font(.subheadline)
+            Slider(
+                value: Binding(
+                    get: { Double(currentIndex) },
+                    set: { goTo(Int($0.rounded())) }
+                ),
+                in: 0...Double(max(0, chapters.count - 1)),
+                step: 1
+            )
+            .tint(DS.accent)
+            HStack(spacing: 0) {
+                bottomBarButton("目录", "list.bullet") { showCatalog = true }
+                bottomBarButton(tts.isSpeaking ? (tts.isPaused ? "继续听" : "听书中") : "听书",
+                                tts.isSpeaking && !tts.isPaused ? "speaker.wave.2.fill" : "speaker.wave.2") {
+                    showTTS = true
+                }
+                bottomBarButton(themeId == "night" ? "日间" : "夜间",
+                                themeId == "night" ? "sun.max" : "moon") {
+                    themeId = themeId == "night" ? "paper" : "night"
+                }
+                bottomBarButton("设置", "gearshape") { showSettings = true }
+            }
         }
         .padding(.horizontal, DS.Spacing.lg)
         .padding(.vertical, DS.Spacing.md)
         .background(.bar)
     }
 
-    private var bottomBar: some View {
-        VStack(spacing: DS.Spacing.sm) {
-            HStack {
-                Text(chapters[safe: currentIndex]?.title ?? "")
-                    .font(.caption)
-                    .lineLimit(1)
-                Spacer()
-                Text("\(currentIndex + 1)/\(chapters.count)")
-                    .font(.caption)
-                    .monospacedDigit()
-                    .foregroundStyle(.secondary)
+    private func bottomBarButton(_ title: String, _ icon: String,
+                                 action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(spacing: 3) {
+                Image(systemName: icon).font(.system(size: 20))
+                Text(title).font(.caption2)
             }
-            HStack(spacing: DS.Spacing.md) {
-                Button { goTo(currentIndex - 1) } label: {
-                    Image(systemName: "chevron.left")
-                }
-                .disabled(currentIndex <= 0)
-                .accessibilityLabel("上一章")
-
-                Slider(
-                    value: Binding(
-                        get: { Double(currentIndex) },
-                        set: { goTo(Int($0.rounded())) }
-                    ),
-                    in: 0...Double(max(0, chapters.count - 1)),
-                    step: 1
-                )
-                .tint(DS.accent)
-
-                Button { goTo(currentIndex + 1) } label: {
-                    Image(systemName: "chevron.right")
-                }
-                .disabled(currentIndex >= chapters.count - 1)
-                .accessibilityLabel("下一章")
-            }
-            .tint(DS.accent)
+            .frame(maxWidth: .infinity)
+            .contentShape(Rectangle())
         }
-        .padding(.horizontal, DS.Spacing.lg)
-        .padding(.vertical, DS.Spacing.md)
-        .background(.bar)
+        .foregroundStyle(.primary)
+        .accessibilityLabel(title)
+    }
+
+    // MARK: - 听书面板
+
+    @State private var newTTSName = ""
+    @State private var newTTSTemplate = ""
+
+    private var ttsSheet: some View {
+        NavigationStack {
+            Form {
+                Section("听书源") {
+                    ForEach(tts.allSources) { source in
+                        Button {
+                            tts.selectedSourceId = source.id
+                        } label: {
+                            HStack {
+                                Text(source.name).foregroundStyle(.primary)
+                                Spacer()
+                                if tts.selectedSourceId == source.id {
+                                    Image(systemName: "checkmark").foregroundStyle(DS.accent)
+                                }
+                            }
+                        }
+                        .swipeActions {
+                            if !source.builtin {
+                                Button(role: .destructive) { tts.deleteCustomSource(source) } label: {
+                                    Label("删除", systemImage: "trash")
+                                }
+                            }
+                        }
+                    }
+                }
+                if tts.selectedSourceId == TTSSource.baidu.id {
+                    Section("发音人") {
+                        Picker("发音人", selection: $tts.voicePer) {
+                            ForEach(TTSVoice.baiduVoices) { voice in
+                                Text(voice.name).tag(voice.per)
+                            }
+                        }
+                        .pickerStyle(.segmented)
+                    }
+                }
+                Section("语速") {
+                    Picker("语速", selection: $tts.speed) {
+                        ForEach(BanyeTTS.speedOptions, id: \.self) { option in
+                            Text("\(option, specifier: "%.2g")x").tag(option)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                }
+                Section {
+                    HStack(spacing: DS.Spacing.lg) {
+                        Button {
+                            if tts.isSpeaking {
+                                tts.togglePause()
+                            } else if let text = reader.pagination?.text, !text.isEmpty {
+                                tts.speak(title: chapters[safe: currentIndex]?.title ?? book.name,
+                                          text: text)
+                            }
+                        } label: {
+                            Label(tts.isSpeaking ? (tts.isPaused ? "继续" : "暂停") : "开始听书",
+                                  systemImage: tts.isSpeaking && !tts.isPaused ? "pause.fill" : "play.fill")
+                        }
+                        if tts.isSpeaking {
+                            Button(role: .destructive) { tts.stop() } label: {
+                                Label("停止", systemImage: "stop.fill")
+                            }
+                        }
+                    }
+                }
+                Section {
+                    TextField("名称（如：我的听书源）", text: $newTTSName)
+                    TextField("链接模板，含 {{speakText}}", text: $newTTSTemplate, axis: .vertical)
+                        .lineLimit(2...4)
+                        .font(.caption.monospaced())
+                    Button("添加听书源") {
+                        tts.addCustomSource(name: newTTSName, template: newTTSTemplate)
+                        newTTSName = ""
+                        newTTSTemplate = ""
+                    }
+                    .disabled(newTTSTemplate.trimmingCharacters(in: .whitespaces).isEmpty)
+                } header: {
+                    Text("添加自己的听书源")
+                } footer: {
+                    Text("粘贴链接模板：{{speakText}} 为正文，{{speakSpeed}} 为语速档位，{{per}} 为百度发音人编号。例如百度：https://tts.baidu.com/text2audio?per={{per}}&spd={{speakSpeed}}&tex={{speakText}}")
+                }
+            }
+            .navigationTitle("听书")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("完成") { showTTS = false }
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
     }
 
     // MARK: - 设置面板
@@ -660,12 +792,30 @@ struct ReaderView: View {
                     }
                 }
 
-                Section("阅读模式") {
-                    Picker("阅读模式", selection: $scrollMode) {
-                        Text("翻页").tag(false)
-                        Text("上下滚动").tag(true)
+                Section("翻页方式") {
+                    Picker("翻页方式", selection: $pageTurnMode) {
+                        Text("滚动").tag("scroll")
+                        Text("滑动").tag("slide")
+                        Text("覆盖").tag("cover")
+                        Text("仿真").tag("simulation")
                     }
                     .pickerStyle(.segmented)
+                }
+
+                Section {
+                    Toggle("广告过滤", isOn: $filterEnabled)
+                    TextField("自定义过滤词（每行一个）", text: $filterWords, axis: .vertical)
+                        .lineLimit(2...5)
+                        .font(.caption)
+                    Button("应用过滤并重新加载本章") {
+                        reader.clearCache()
+                        reader.retry()
+                        showSettings = false
+                    }
+                } header: {
+                    Text("过滤")
+                } footer: {
+                    Text("内置规则去除「请记住本书首发域名」等广告行；自定义词命中整行删除。")
                 }
 
                 Section("排版") {
@@ -700,6 +850,7 @@ struct ReaderView: View {
                 }
 
                 Section {
+                    Toggle("沉浸阅读（隐藏标题与状态行）", isOn: $immersive)
                     Toggle("阅读时常亮", isOn: $keepScreenOn)
                         .onChange(of: keepScreenOn) { _, newValue in
                             UIApplication.shared.isIdleTimerDisabled = newValue
@@ -980,19 +1131,48 @@ struct ReaderView: View {
                 repository.saveContent(raw, bookUrl: currentBook.bookUrl, chapterIndex: index)
             }
             let base = catalog[safe: index]?.url ?? currentBook.bookUrl
+            let filterOn = filterEnabled
+            let words = filterWords
             let parsed = await Task.detached(priority: .userInitiated) {
-                Self.parseImages(raw, baseURL: base)
+                let images = Self.parseImages(raw, baseURL: base)
+                let text = filterOn ? Self.applyFilter(images.text, customWords: words) : images.text
+                return (text: text, anchors: images.anchors)
             }.value
             reader.setImageAnchors(parsed.anchors, forChapter: index)
             imageStore.load(urls: parsed.anchors.map(\.url))
             return parsed.text
-        }, onProgress: { index, position in
-            repository.updateProgress(
-                bookUrl: currentBook.bookUrl, chapterIndex: index,
-                chapterTitle: catalog[safe: index]?.title, position: position
-            )
-            repository.markUpdateSeen(bookUrl: currentBook.bookUrl)
+        }, onProgress: { [progressThrottle] index, position in
+            // 翻页路径节流：进度写盘+书架重绘每页都做是卡顿来源，
+            // 章节变化立即存，章内最多 3 秒存一次，退出时 flush 补存。
+            progressThrottle.report(index: index, position: position,
+                                    shelf: repository, bookUrl: currentBook.bookUrl,
+                                    chapters: catalog)
         })
+    }
+
+    /// 广告过滤：内置广告行模式 + 自定义过滤词，命中整行删除。
+    private nonisolated static func applyFilter(_ text: String, customWords: String) -> String {
+        let adPatterns = [
+            "请记住本书首发域名", "本书首发", "一秒记住", "天才一秒记住",
+            "最新网址", "手机版阅读", "手机阅读", "章节错误", "点此举报",
+            "加入书签", "推荐阅读", "笔趣阁", "www\\.[a-z0-9-]+\\.(com|net|org|cc|io)",
+            "m\\.[a-z0-9-]+\\.(com|net|org|cc)"
+        ]
+        let custom = customWords
+            .split(whereSeparator: { $0 == "\n" || $0 == "," || $0 == "，" })
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }
+        let regexes = adPatterns.compactMap {
+            try? NSRegularExpression(pattern: $0, options: [.caseInsensitive])
+        }
+        let lines = text.split(separator: "\n", omittingEmptySubsequences: false)
+        let kept = lines.filter { line in
+            let str = String(line)
+            if custom.contains(where: { str.contains($0) }) { return false }
+            let range = NSRange(location: 0, length: (str as NSString).length)
+            return !regexes.contains { $0.firstMatch(in: str, range: range) != nil }
+        }
+        return kept.joined(separator: "\n")
     }
 
     private enum ReaderError: LocalizedError {
@@ -1099,5 +1279,41 @@ struct ReaderBattery: View {
         charging = device.batteryState == .charging || device.batteryState == .full
         // 模拟器返回 -1：保持未知，显示 "—"
         level = device.batteryLevel
+    }
+}
+
+
+/// 阅读进度节流器（引用类型，供 loader 闭包捕获）：
+/// 章节变化立即保存，章内翻页最多 3 秒保存一次，退出时 flush。
+@MainActor
+final class ProgressThrottle {
+    private var lastSave = Date.distantPast
+    private var lastChapter = -1
+    private var pending: (index: Int, position: Int)?
+
+    func report(index: Int, position: Int, shelf: BookshelfRepository,
+                bookUrl: String, chapters: [BookChapter]) {
+        pending = (index, position)
+        let now = Date()
+        guard index != lastChapter || now.timeIntervalSince(lastSave) >= 3 else { return }
+        save(shelf: shelf, bookUrl: bookUrl, chapters: chapters)
+    }
+
+    func flush(shelf: BookshelfRepository, bookUrl: String, chapters: [BookChapter]) {
+        guard pending != nil else { return }
+        save(shelf: shelf, bookUrl: bookUrl, chapters: chapters)
+    }
+
+    private func save(shelf: BookshelfRepository, bookUrl: String, chapters: [BookChapter]) {
+        guard let pending else { return }
+        lastSave = Date()
+        if pending.index != lastChapter {
+            shelf.markUpdateSeen(bookUrl: bookUrl)
+        }
+        lastChapter = pending.index
+        shelf.updateProgress(bookUrl: bookUrl, chapterIndex: pending.index,
+                             chapterTitle: chapters[safe: pending.index]?.title,
+                             position: pending.position)
+        self.pending = nil
     }
 }

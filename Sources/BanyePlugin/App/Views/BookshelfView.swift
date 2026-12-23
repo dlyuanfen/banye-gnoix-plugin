@@ -1,46 +1,25 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// 书架页（按用户截图）：无继续阅读大卡片；筛选行全部/在读/未读/已读完/本地带计数；
-/// 三列封面网格，封面左下已读%/未读，书名在下。
+/// 书架页：白色背景、无筛选行、无底部继续阅读；三列封面网格，
+/// 封面左下已读%/未读，书名在下。本地导入由右上角菜单触发。
 struct BookshelfView: View {
     @EnvironmentObject private var shelf: BookshelfRepository
     @EnvironmentObject private var sourceRepo: BookSourceRepository
     @EnvironmentObject private var downloader: DownloadManager
 
-    @State private var filter: ShelfFilter = .all
+    var onDiscover: () -> Void = {}
+    @ObservedObject private var chrome = BanyeChromeState.shared
     @State private var selectedBook: Book?
     @State private var toast: String?
     @State private var showImporter = false
     @State private var isImporting = false
 
-    enum ShelfFilter: String, CaseIterable {
-        case all = "全部", reading = "在读", unread = "未读", finished = "已读完", local = "本地"
-        func matches(_ item: ShelfBook) -> Bool {
-            switch self {
-            case .all: return true
-            case .reading: return item.progress > 0 && item.progress < 1
-            case .unread: return item.progress <= 0
-            case .finished: return item.progress >= 1
-            case .local: return item.book.origin == LocalBookImporter.origin
-            }
-        }
-    }
-
-    private var filtered: [ShelfBook] { shelf.books.filter { filter.matches($0) } }
-
     var body: some View {
         NavigationStack {
-            VStack(spacing: 0) {
-                filterRow
+            Group {
                 if shelf.books.isEmpty {
-                    EmptyStateView(
-                        icon: "books.vertical",
-                        title: "书架还是空的",
-                        message: "导入本地 TXT/EPUB，或到书源页导入书源后搜索"
-                    )
-                } else if filtered.isEmpty {
-                    EmptyStateView(icon: "tray", title: "这个分类还没有书")
+                    emptyContent
                 } else {
                     gridContent
                 }
@@ -71,32 +50,43 @@ struct BookshelfView: View {
                 }
             }
             .toast($toast)
+            .onChange(of: chrome.importRequest) { _, _ in showImporter = true }
         }
     }
 
-    private var filterRow: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 22) {
-                ForEach(ShelfFilter.allCases, id: \.self) { f in
-                    let count = shelf.books.filter { f.matches($0) }.count
-                    Button { filter = f } label: {
-                        Text("\(f.rawValue) \(count)")
-                            .font(.system(size: 17, weight: filter == f ? .semibold : .regular))
-                            .foregroundStyle(filter == f ? Color.white : Color.primary)
-                            .padding(.horizontal, filter == f ? 18 : 0)
-                            .frame(height: 40)
-                            .background(Capsule().fill(filter == f ? Color.blue : Color.clear))
-                    }
+    private var emptyContent: some View {
+        VStack(spacing: 14) {
+            Spacer()
+            Image(systemName: "books.vertical.fill")
+                .font(.system(size: 54))
+                .foregroundStyle(Color.blue)
+            Text("书架空空如也")
+                .font(.system(size: 20, weight: .semibold))
+            Text("在「发现」中探索书源分类与热门好书，\n或一键导入本地 TXT / EPUB 书籍畅读")
+                .font(.system(size: 14))
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+            HStack(spacing: 12) {
+                Button { onDiscover() } label: {
+                    Label("前往发现", systemImage: "sparkles")
+                        .font(.system(size: 15, weight: .medium))
+                        .padding(.horizontal, 18).frame(height: 44)
+                        .background(Capsule().fill(Color.blue))
+                        .foregroundStyle(.white)
                 }
                 Button { showImporter = true } label: {
-                    Label("导入", systemImage: "plus")
-                        .font(.system(size: 17))
+                    Label("导入本地", systemImage: "square.and.arrow.down")
+                        .font(.system(size: 15, weight: .medium))
+                        .padding(.horizontal, 18).frame(height: 44)
+                        .background(Capsule().fill(Color(.secondarySystemBackground)))
+                        .foregroundStyle(.primary)
                 }
-                .foregroundStyle(.primary)
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 10)
+            .padding(.top, 6)
+            Spacer()
+            Spacer()
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private var gridContent: some View {
@@ -106,7 +96,7 @@ struct BookshelfView: View {
             ScrollView {
                 LazyVGrid(columns: Array(repeating: GridItem(.fixed(width), spacing: spacing), count: 3),
                           spacing: 22) {
-                    ForEach(filtered) { item in
+                    ForEach(shelf.books) { item in
                         Button { selectedBook = item.book } label: {
                             gridCell(item, width: width)
                         }
@@ -116,7 +106,7 @@ struct BookshelfView: View {
                 }
                 .padding(.horizontal, 16)
                 .padding(.top, 6)
-                .padding(.bottom, 84)
+                .padding(.bottom, 24)
             }
         }
     }
@@ -176,7 +166,6 @@ struct BookshelfView: View {
             do {
                 let name = try await LocalBookImporter.importBook(from: url, shelf: shelf)
                 toast = "已导入《\(name)》"
-                filter = .local
             } catch {
                 toast = "导入失败：\(error.localizedDescription)"
             }

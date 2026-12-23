@@ -50,10 +50,10 @@ targets:
         CFBundleInfoDictionaryVersion: "6.0"
         CFBundleName: BanyePlugin
         CFBundlePackageType: FMWK
-        CFBundleShortVersionString: "1.0.0"
+        CFBundleShortVersionString: "1.1.0"
         CFBundleSupportedPlatforms:
           - iPhoneOS
-        CFBundleVersion: "1"
+        CFBundleVersion: "2"
         GnoixPluginAPIVersion: 1
         GnoixPluginEntryClass: BanyePluginEntry
         GnoixPluginID: banye
