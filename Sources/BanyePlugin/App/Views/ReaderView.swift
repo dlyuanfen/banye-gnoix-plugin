@@ -130,7 +130,7 @@ struct ReaderView: View {
                             .frame(width: layout.width, height: layout.height)
                         if !immersive { pageFooter(pageText: "已读 \(Int(scrollProgress * 100))%", margin: 0) }
                     }
-                    .padding(.horizontal, margin).padding(.vertical, 12)
+                    .padding(.horizontal, margin).padding(.top, 12).padding(.bottom, 4)
                 } else {
                     // 整页翻：页眉/正文/页脚是一整张全屏页一起滑动，无框架感
                     page(layout: layout, screenWidth: geometry.size.width,
@@ -160,6 +160,8 @@ struct ReaderView: View {
                 reader.configure(layout)
             }
         }
+        // 页脚紧贴屏幕底部（忽略底部安全区），像参考阅读器
+        .ignoresSafeArea(.container, edges: .bottom)
         .statusBarHidden(true)
         .onAppear {
             UIApplication.shared.isIdleTimerDisabled = keepScreenOn
@@ -411,7 +413,7 @@ struct ReaderView: View {
             if !immersive { pageFooter(pageText: pageText, margin: margin) }
         }
         .padding(.top, 8)
-        .padding(.bottom, 2)
+        .padding(.bottom, 4)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(theme.background)
     }
@@ -711,7 +713,7 @@ struct ReaderView: View {
         .foregroundStyle(.black)
         .padding(.horizontal, DS.Spacing.lg)
         .padding(.top, DS.Spacing.md)
-        .padding(.bottom, DS.Spacing.sm)
+        .padding(.bottom, 28)
         .background(Color.white)
     }
 
