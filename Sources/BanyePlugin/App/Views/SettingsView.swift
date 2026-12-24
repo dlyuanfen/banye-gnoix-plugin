@@ -29,6 +29,8 @@ struct SettingsView: View {
     @State private var pendingImport: Data?
     @State private var showImportConfirm = false
     @ObservedObject private var backgroundStore = ReaderBackgroundStore.shared
+    @ObservedObject private var githubBackup = GitHubBackupManager.shared
+    @State private var showGitHubRestoreConfirm = false
     @State private var backgroundPickerItem: PhotosPickerItem?
 
     private var theme: ReadTheme { ReadTheme.theme(for: themeId) }
@@ -42,6 +44,7 @@ struct SettingsView: View {
                 storageSection
                 sourceSection
                 backupSection
+                githubBackupSection
                 aboutSection
             }
             .edgeSwipeBack { dismiss() }
@@ -233,6 +236,105 @@ struct SettingsView: View {
         }
     }
 
+    // MARK: - GitHub 备份
+
+    private var githubBackupSection: some View {
+        Section {
+            if githubBackup.isLoggedIn {
+                HStack {
+                    Label("已登录 GitHub", systemImage: "person.crop.circle.badge.checkmark")
+                    Spacer()
+                    Text(githubBackup.username ?? "")
+                        .foregroundStyle(.secondary)
+                }
+                Button {
+                    Task { await githubBackup.backupNow(shelf: shelf, sourceRepo: sourceRepo) }
+                } label: {
+                    Label("立即备份到 GitHub", systemImage: "icloud.and.arrow.up")
+                }
+                .disabled(githubBackup.isBusy)
+                Button {
+                    showGitHubRestoreConfirm = true
+                } label: {
+                    Label("从 GitHub 还原", systemImage: "icloud.and.arrow.down")
+                }
+                .disabled(githubBackup.isBusy)
+                Toggle("自动备份", isOn: $githubBackup.autoBackupEnabled)
+                if githubBackup.autoBackupEnabled {
+                    Picker("自动备份间隔", selection: $githubBackup.autoIntervalHours) {
+                        ForEach(GitHubBackupManager.autoIntervalOptions, id: \.self) { hours in
+                            Text("每 \(hours) 小时").tag(hours)
+                        }
+                    }
+                }
+                if let last = githubBackup.lastBackupAt {
+                    HStack {
+                        Text("上次备份")
+                        Spacer()
+                        Text(last.formatted(date: .abbreviated, time: .shortened))
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                Button(role: .destructive) {
+                    githubBackup.logout()
+                } label: {
+                    Label("退出 GitHub 登录", systemImage: "rectangle.portrait.and.arrow.right")
+                }
+            } else if let code = githubBackup.pendingUserCode {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("在浏览器打开 GitHub 授权页，输入下面验证码：")
+                        .font(.subheadline)
+                    Text(code)
+                        .font(.title2.monospaced().weight(.semibold))
+                        .textSelection(.enabled)
+                    if let url = githubBackup.pendingVerificationURL {
+                        Link(destination: url) {
+                            Label("打开 GitHub 授权页", systemImage: "safari")
+                        }
+                    }
+                    HStack(spacing: 8) {
+                        ProgressView().controlSize(.small)
+                        Text("等待授权…").foregroundStyle(.secondary)
+                    }
+                    Button(role: .cancel) { githubBackup.cancelLogin() } label: {
+                        Text("取消登录")
+                    }
+                }
+            } else {
+                Button {
+                    githubBackup.startLogin()
+                } label: {
+                    Label("登录 GitHub 账号", systemImage: "person.crop.circle.badge.plus")
+                }
+                .disabled(githubBackup.isBusy)
+            }
+            if githubBackup.isBusy && githubBackup.pendingUserCode == nil {
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.small)
+                    Text("处理中…").foregroundStyle(.secondary)
+                }
+            }
+            if !githubBackup.statusMessage.isEmpty {
+                Text(githubBackup.statusMessage).font(.caption).foregroundStyle(.secondary)
+            }
+        } header: {
+            Text("GitHub 备份")
+        } footer: {
+            Text("登录自己的 GitHub 后，全部设置、书源、书籍与阅读进度备份到你账号下的私有仓库 yuedu-backup，别人看不到。每个人备份在各自账号里。自动备份在应用打开期间按间隔检查。")
+        }
+        .confirmationDialog("从 GitHub 还原将覆盖当前设置、书源和书架，继续？",
+                            isPresented: $showGitHubRestoreConfirm, titleVisibility: .visible) {
+            Button("还原并覆盖", role: .destructive) {
+                Task {
+                    if let summary = await githubBackup.restoreNow(shelf: shelf, sourceRepo: sourceRepo) {
+                        toast = summary
+                    }
+                }
+            }
+            Button("取消", role: .cancel) {}
+        }
+    }
+
     // MARK: - 关于
 
     private var aboutSection: some View {
@@ -243,11 +345,11 @@ struct SettingsView: View {
                 Text(Self.appVersion)
                     .foregroundStyle(.secondary)
             }
-            Link(destination: URL(string: "https://github.com/dlyuanfen/banye-gnoix-plugin")!) {
+            Link(destination: URL(string: "https://github.com/dlyuanfen/yuedu")!) {
                 HStack {
                     Text("仓库地址").foregroundStyle(.primary)
                     Spacer()
-                    Text("github.com/dlyuanfen/banye-gnoix-plugin")
+                    Text("github.com/dlyuanfen/yuedu")
                         .font(.caption).foregroundStyle(.secondary).lineLimit(1)
                 }
             }

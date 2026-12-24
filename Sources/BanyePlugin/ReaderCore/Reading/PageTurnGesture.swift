@@ -14,8 +14,10 @@ public enum PageTurnGesture {
         startX >= 0 && startX <= exitEdgeWidth
     }
 
-    public static func shouldExit(horizontal: Double, vertical: Double) -> Bool {
-        horizontal >= 80 && horizontal > abs(vertical) * 1.5
+    public static func shouldExit(horizontal: Double, vertical: Double, sensitivity: Double = 3) -> Bool {
+        // 灵敏度 1~6，默认 3 对应 80pt；越大越容易滑出
+        let threshold = 240 / min(6, max(1, sensitivity))
+        return horizontal >= threshold && horizontal > abs(vertical) * 1.5
     }
 
     public static func direction(horizontal: Double, vertical: Double) -> Int {

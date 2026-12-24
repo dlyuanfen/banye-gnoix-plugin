@@ -10,8 +10,11 @@ struct ReadTheme: Identifiable, Hashable {
 
     static let all: [ReadTheme] = [
         .init(id: "paper", name: "纸白", background: Color(hex: 0xF8F6F1), text: Color(hex: 0x2B2B2B)),
-        .init(id: "warm", name: "暖黄", background: Color(hex: 0xF5E9D0), text: Color(hex: 0x3A3228)),
-        .init(id: "green", name: "护眼", background: Color(hex: 0xCCE8CF), text: Color(hex: 0x2C3A2E)),
+        .init(id: "elegant", name: "淡雅黄", background: Color(hex: 0xF7EDD8), text: Color(hex: 0x3A3228)),
+        .init(id: "warm", name: "牛皮黄", background: Color(hex: 0xEAD9B8), text: Color(hex: 0x3A3228)),
+        .init(id: "green", name: "护眼绿", background: Color(hex: 0xCCE8CF), text: Color(hex: 0x2C3A2E)),
+        .init(id: "purple", name: "锦葵紫", background: Color(hex: 0xE4D8F0), text: Color(hex: 0x352B45)),
+        .init(id: "blue", name: "粉末蓝", background: Color(hex: 0xD6E6F2), text: Color(hex: 0x26313D)),
         .init(id: "gray", name: "灰白", background: Color(hex: 0xE8E8E8), text: Color(hex: 0x303030)),
         .init(id: "night", name: "夜间", background: Color(hex: 0x1A1A1A), text: Color(hex: 0xB0B0B0)),
         .init(id: "black", name: "纯黑", background: Color(hex: 0x000000), text: Color(hex: 0x9A9A9A))
@@ -53,6 +56,9 @@ private struct ReaderPageSheet: View, Equatable {
     let fontSize: Double
     let lineSpacing: Double
     let immersive: Bool
+    let titlePosition: String
+    let titleSize: Double
+    let showTitle: Bool
     let backgroundRevision: Int
     /// 顶部安全区高度：背景铺满全屏，正文仍从安全区下方开始
     let topInset: Double
@@ -80,7 +86,20 @@ private struct ReaderPageSheet: View, Equatable {
         }
         .padding(.top, 2 + topInset) // 1.5.17 背景铺满顶部安全区，正文位置不变
         .padding(.bottom, 6) // 1.5.14 页脚只上移一点点
-        // 1.5.24：章节名移出整页，固定在阅读器顶层，翻页不动
+        // 1.6.0：章节名回到整页内（正文上方半行空档），翻页时和正文一起走
+        .overlay(alignment: .topLeading) {
+            if !immersive && showTitle {
+                Text(title)
+                    .font(.system(size: titleSize))
+                    .foregroundStyle(textColor.opacity(0.55))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.55)
+                    .frame(width: max(1, screenWidth - margin * 2),
+                           alignment: titlePosition == "center" ? .center : (titlePosition == "right" ? .trailing : .leading))
+                    .padding(.leading, margin)
+                    .padding(.top, max(2, topInset - (fontSize + lineSpacing) / 2 - 7))
+            }
+        }
         .frame(width: screenWidth, height: screenHeight, alignment: .top)
         .background {
             ZStack {
@@ -125,6 +144,33 @@ struct ReaderView: View {
     @AppStorage("reader.filterWords") private var filterWords = ""
     /// 沉浸阅读：隐藏章节标题与底部状态行
     @AppStorage("reader.immersive") private var immersive = false
+    // 1.6.0 更多设置（照源阅读）：界面控制/标题/简繁/点击区域/方向/自动滚屏/听书方式
+    @AppStorage("reader.keepScreenMode") private var keepScreenMode = "system" // system/always/never
+    @AppStorage("reader.homeIndicator") private var homeIndicator = "auto" // auto/show/hide
+    @AppStorage("reader.statusBarMode") private var statusBarMode = "always" // menu/always/hidden
+    @AppStorage("reader.longPressMenu") private var longPressMenu = true
+    @AppStorage("reader.swipeExit") private var swipeExit = true
+    @AppStorage("reader.swipeExitSensitivity") private var swipeExitSensitivity: Double = 3
+    @AppStorage("reader.titlePosition") private var titlePosition = "left"
+    @AppStorage("reader.titleSize") private var titleSize: Double = 12
+    @AppStorage("reader.showTitle") private var showTitle = true
+    @AppStorage("reader.scriptMode") private var scriptMode = "default" // default/simplified/traditional
+    @AppStorage("reader.tapLeft") private var tapLeft = "prev"
+    @AppStorage("reader.tapCenter") private var tapCenter = "menu"
+    @AppStorage("reader.tapRight") private var tapRight = "next"
+    @AppStorage("reader.orientation") private var orientation = "system" // portrait/system/landscape
+    @AppStorage("reader.autoScrollGesture") private var autoScrollGesture = true
+    @AppStorage("reader.autoScrollSeconds") private var autoScrollSeconds: Double = 5
+    @AppStorage("reader.autoScrollAnimation") private var autoScrollAnimation = "cover"
+    @AppStorage("reader.ttsMode") private var ttsMode = "chapter" // chapter/page
+    @AppStorage("reader.layoutPreset") private var layoutPreset = "custom"
+    @State private var autoTurning = false
+    @State private var showPageTurn = false
+    /// 听书跟随翻页：程序续章/按页续读时抑制 onChange 重启，避免打断
+    @State private var ttsFollowSuppressUntil = Date.distantPast
+    private var effectiveKeepScreenOn: Bool {
+        keepScreenMode == "always" ? true : (keepScreenMode == "never" ? false : keepScreenOn)
+    }
     @ObservedObject private var chrome = BanyeChromeState.shared
     @ObservedObject private var tts = BanyeTTS.shared
     @ObservedObject private var backgroundStore = ReaderBackgroundStore.shared
@@ -163,6 +209,15 @@ struct ReaderView: View {
     }
 
     private var theme: ReadTheme { ReadTheme.theme(for: themeId) }
+
+    /// 简繁转换（系统 CFStringTransform）：默认不转，简体/繁体即时作用于正文显示
+    private func converted(_ text: String) -> String {
+        guard scriptMode != "default", !text.isEmpty else { return text }
+        let mutable = NSMutableString(string: text)
+        let transform = scriptMode == "traditional" ? "Hans-Hant" : "Hant-Hans"
+        CFStringTransform(mutable, nil, transform as CFString, false)
+        return mutable as String
+    }
 
     init(book: Book, chapters: [BookChapter], startIndex: Int, startPosition: Int = 0,
          onSourceChange: @escaping (Book, [BookChapter], Int) -> Void) {
@@ -223,14 +278,15 @@ struct ReaderView: View {
                          screenHeight: Double(geometry.size.height), margin: margin, topInset: topInset)
                         .frame(width: geometry.size.width, height: geometry.size.height)
                 }
-                // 1.5.25：左上角章节名固定顶层再上移约8pt，翻页不跟随移动；完整显示，长标题自动缩字号
-                if !immersive {
+                // 1.6.0：分页模式章节名在整页内随翻页移动；滚动模式保留顶层章节名
+                if !immersive && scrollMode && showTitle {
                     Text(chapters[safe: currentIndex]?.title ?? "")
                         .font(.system(size: 12))
                         .foregroundStyle(theme.text.opacity(0.55))
                         .lineLimit(1)
                         .minimumScaleFactor(0.55)
-                        .frame(width: max(1, geometry.size.width - margin * 2), alignment: .leading)
+                        .frame(width: max(1, geometry.size.width - margin * 2),
+                               alignment: titlePosition == "center" ? .center : (titlePosition == "right" ? .trailing : .leading))
                         .padding(.leading, margin)
                         .padding(.top, max(2, topInset - (clampedFontSize + clampedLineSpacing) / 2 - 7))
                         .frame(width: geometry.size.width, height: geometry.size.height, alignment: .topLeading)
@@ -246,7 +302,14 @@ struct ReaderView: View {
                 controlOverlay
             }
             .background {
-                ReaderEdgeExit(enabled: !showControls && !showSettings && !showCatalog && !showBookmarks && !showSourceSwitch && !showCopyActions) {
+                TwoFingerDoubleTap(enabled: autoScrollGesture && !scrollMode) {
+                    autoTurning.toggle()
+                    if autoTurning { pageTurnMode = autoScrollAnimation }
+                    reader.message = autoTurning ? "自动滚屏已开启" : "自动滚屏已关闭"
+                }
+            }
+            .background {
+                ReaderEdgeExit(enabled: swipeExit && !showControls && !showSettings && !showCatalog && !showBookmarks && !showSourceSwitch && !showCopyActions, sensitivity: swipeExitSensitivity) {
                     shelf.flush()
                     dismiss()
                 }
@@ -261,9 +324,10 @@ struct ReaderView: View {
         }
         // 全屏：背景铺满顶部安全区（不再有白色条），页脚紧贴屏幕底部
         .ignoresSafeArea(.container, edges: [.top, .bottom])
-        .statusBarHidden(false) // 1.5.22：显示状态栏
+        .statusBarHidden(statusBarMode == "hidden" || (statusBarMode == "menu" && !showControls))
+        .persistentSystemOverlays(homeIndicator == "hide" ? .hidden : .automatic)
         .onAppear {
-            UIApplication.shared.isIdleTimerDisabled = keepScreenOn
+            UIApplication.shared.isIdleTimerDisabled = effectiveKeepScreenOn
             sessionStart = Date()
             visitedChapters.insert(currentIndex)
         }
@@ -278,7 +342,7 @@ struct ReaderView: View {
         .onAppear { chrome.setReading(true) }
         .onDisappear { chrome.setReading(false); tts.stop() }
             .onChange(of: scenePhase) { _, phase in
-            UIApplication.shared.isIdleTimerDisabled = phase == .active && keepScreenOn
+            UIApplication.shared.isIdleTimerDisabled = phase == .active && effectiveKeepScreenOn
             if phase != .active {
                 resetDrag()
                 shelf.flush()
@@ -287,14 +351,15 @@ struct ReaderView: View {
             }
         }
         .onChange(of: reader.pagination.map(ObjectIdentifier.init)) { _, _ in resetDrag() }
-        .sheet(isPresented: $showSettings) { settingsSheet.presentationDetents([.large]).presentationDragIndicator(.visible) }
+        .sheet(isPresented: $showSettings) { settingsSheet.presentationDetents([.medium, .large]).presentationDragIndicator(.visible) }
         .fullScreenCover(isPresented: $showBookDetail) {
             BookDetailView(book: book)
                 .environmentObject(BookSourceRepository.shared)
                 .environmentObject(BookshelfRepository.shared)
                 .environmentObject(DownloadManager.shared)
         }
-        .sheet(isPresented: $showTTS) { ttsSheet.presentationDetents([.large]).presentationDragIndicator(.visible) }
+        .sheet(isPresented: $showTTS) { ttsSheet.presentationDetents([.medium, .large]).presentationDragIndicator(.visible) }
+        .sheet(isPresented: $showPageTurn) { pageTurnSheet.presentationDetents([.medium, .large]).presentationDragIndicator(.visible) }
         .sheet(isPresented: $showCatalog) { catalogSheet.presentationDetents([.large]).presentationDragIndicator(.visible) }
         .sheet(isPresented: $showBookmarks) { bookmarksSheet.presentationDetents([.large]).presentationDragIndicator(.visible) }
         .sheet(isPresented: $showSourceSwitch) {
@@ -316,6 +381,17 @@ struct ReaderView: View {
         }
         .onChange(of: tts.errorMessage) { _, message in
             if let message { reader.message = message; tts.errorMessage = nil }
+        }
+        // 1.6.0 听书跟随：手动翻页后自动从新页继续听
+        .onChange(of: reader.pageIndex) { _, _ in followTTSIfNeeded() }
+        .onChange(of: currentIndex) { _, _ in followTTSIfNeeded() }
+        .task(id: autoTurning) {
+            guard autoTurning else { return }
+            while !Task.isCancelled && autoTurning {
+                try? await Task.sleep(nanoseconds: UInt64(max(2, autoScrollSeconds)) * 1_000_000_000)
+                guard autoTurning, !showControls, !scrollMode else { continue }
+                animatedTurn(1, screenWidth: UIScreen.main.bounds.width)
+            }
         }
         .toast($reader.message)
     }
@@ -345,7 +421,7 @@ struct ReaderView: View {
                     ForEach(Array(Self.splitByImages(text, anchors: reader.currentImageAnchors()).enumerated()), id: \.offset) { _, block in
                         switch block {
                         case .text(let str):
-                            Text(str)
+                            Text(converted(str))
                                 .font(Font(PageLayout.font(name: fontName, size: fontSize)))
                                 .lineSpacing(lineSpacing)
                                 .foregroundStyle(theme.text)
@@ -354,6 +430,7 @@ struct ReaderView: View {
                                 .simultaneousGesture(TapGesture().onEnded { toggleControls() })
                                 .simultaneousGesture(LongPressGesture(minimumDuration: 0.45, maximumDistance: 8)
                                     .onEnded { _ in
+                                        guard longPressMenu else { return }
                                         copyText = str
                                         showCopyActions = true
                                     })
@@ -427,9 +504,16 @@ struct ReaderView: View {
         .onTapGesture { location in
             guard settlingOffset == nil, !showCopyActions else { return }
             if showControls { withAnimation(DS.Motion.quick) { showControls = false } }
-            else if location.x < screenWidth * 0.3 { animatedTurn(-1, screenWidth: screenWidth) }
-            else if location.x > screenWidth * 0.7 { animatedTurn(1, screenWidth: screenWidth) }
-            else { withAnimation(DS.Motion.quick) { showControls = true } }
+            else {
+                let action = location.x < screenWidth / 3 ? tapLeft
+                    : (location.x > screenWidth * 2 / 3 ? tapRight : tapCenter)
+                switch action {
+                case "prev": animatedTurn(-1, screenWidth: screenWidth)
+                case "next": animatedTurn(1, screenWidth: screenWidth)
+                case "menu": withAnimation(DS.Motion.quick) { showControls = true }
+                default: break
+                }
+            }
         }
         .gesture(DragGesture(minimumDistance: 4, coordinateSpace: .named("readerScreen"))
             .updating($dragTranslation) { value, translation, transaction in
@@ -446,7 +530,7 @@ struct ReaderView: View {
         // 同时识别，不让点击和拖动等待系统 contextMenu 的长按判定。
         .simultaneousGesture(LongPressGesture(minimumDuration: 0.45, maximumDistance: 8)
             .onEnded { _ in
-                guard settlingOffset == nil, !showControls,
+                guard longPressMenu, settlingOffset == nil, !showControls,
                       let pages = reader.pagination else { return }
                 copyText = pages.text(at: reader.pageIndex)
                 showCopyActions = true
@@ -513,10 +597,10 @@ struct ReaderView: View {
     /// 未预载好则空白（绝不显示「上一章/下一章」占位页）。
     private func adjacentBodyText(pages: TextPagination, pageNumber: Int, relative: Int) -> String {
         if pages.ranges.indices.contains(pageNumber + relative) {
-            return pages.text.isEmpty ? "本章暂无正文（源站返回占位图），请换源" : pages.text(at: pageNumber + relative)
+            return pages.text.isEmpty ? "本章暂无正文（源站返回占位图），请换源" : converted(pages.text(at: pageNumber + relative))
         }
         guard relative != 0, let adj = reader.adjacentPagination(relative), !adj.ranges.isEmpty else { return "" }
-        return adj.text(at: relative > 0 ? 0 : adj.ranges.count - 1)
+        return converted(adj.text(at: relative > 0 ? 0 : adj.ranges.count - 1))
     }
 
     private func adjacentFooterText(pages: TextPagination, pageNumber: Int, relative: Int) -> String {
@@ -547,13 +631,15 @@ struct ReaderView: View {
                     screenWidth: screenWidth, screenHeight: screenHeight,
                     background: theme.background, textColor: theme.text,
                     fontName: fontName, fontSize: layout.fontSize, lineSpacing: layout.lineSpacing,
-                    immersive: immersive, backgroundRevision: backgroundStore.revision, topInset: topInset)
+                    immersive: immersive, titlePosition: titlePosition, titleSize: titleSize,
+                    showTitle: showTitle, backgroundRevision: backgroundStore.revision, topInset: topInset)
                 .equatable()
                 .overlay(alignment: .leading) {
                     if shadowOpacity(relative: relative, offset: offset) != .clear {
                         Rectangle().fill(Color.black.opacity(0.12)).frame(width: 1)
                     }
                 }
+                .opacity(pageOpacity(relative: relative, offset: offset, width: screenWidth))
                 .zIndex(pageZIndex(relative: relative, offset: offset))
                 .offset(x: pageOffset(relative: relative, offset: offset, width: screenWidth))
                 .accessibilityHidden(relative != 0)
@@ -578,7 +664,16 @@ struct ReaderView: View {
 
     /// 各翻页方式的页位移：滑动=三页联动；覆盖/仿真=当前页不动，
     /// 下一页从右盖入、上一页从左盖入（仿真带更深阴影模拟纸页）。
+    private func pageOpacity(relative: Int, offset: Double, width: Double) -> Double {
+        guard pageTurnMode == "fade" else { return 1 }
+        let progress = min(1, abs(offset) / max(1, width))
+        if relative == 0 { return 1 - progress }
+        let incoming = offset < 0 ? 1 : -1
+        return relative == incoming ? progress : 0
+    }
+
     private func pageOffset(relative: Int, offset: Double, width: Double) -> Double {
+        if pageTurnMode == "fade" { return 0 }
         switch pageTurnMode {
         case "cover", "simulation":
             if offset < 0 { // 向左拖：下一页盖入
@@ -594,6 +689,11 @@ struct ReaderView: View {
 
     /// 覆盖/仿真时盖入页在最上层，旧页被完全遮住不透出重影
     private func pageZIndex(relative: Int, offset: Double) -> Double {
+        if pageTurnMode == "fade" {
+            if offset < 0 { return relative == 1 ? 2 : (relative == 0 ? 1 : 0) }
+            if offset > 0 { return relative == -1 ? 2 : (relative == 0 ? 1 : 0) }
+            return relative == 0 ? 1 : 0
+        }
         guard pageTurnMode == "cover" || pageTurnMode == "simulation" else { return 0 }
         if offset < 0 { return relative == 1 ? 2 : (relative == 0 ? 1 : 0) }
         if offset > 0 { return relative == -1 ? 2 : (relative == 0 ? 1 : 0) }
@@ -739,6 +839,15 @@ struct ReaderView: View {
                     Text(book.name).font(.headline).lineLimit(1)
                 }
             }.accessibilityLabel("退出阅读")
+            // 1.6.0 夜间按钮移到顶栏书名旁（源阅读位置），看书时随菜单隐藏
+            Button {
+                var tx = Transaction(); tx.animation = nil
+                withTransaction(tx) { themeId = themeId == "night" ? "paper" : "night" }
+            } label: {
+                Image(systemName: themeId == "night" ? "sun.max.fill" : "moon.fill")
+                    .font(.system(size: 17))
+                    .foregroundStyle(themeId == "night" ? Color.orange : Color.indigo)
+            }.accessibilityLabel(themeId == "night" ? "日间模式" : "夜间模式")
             Spacer()
             Button { showSourceSwitch = true } label: {
                 Text("换源").font(.subheadline.weight(.medium))
@@ -776,7 +885,7 @@ struct ReaderView: View {
         .background(Color.white)
     }
 
-    /// 底栏（白色背景）：上一章/进度条/下一章 + 目录/听书/夜间/设置
+    /// 底栏（白色背景）：上一章/进度条/下一章 + 目录/听书/翻页/设置（缓存仍在顶栏···里原样）
     private var bottomBar: some View {
         VStack(spacing: DS.Spacing.md) {
             HStack(spacing: DS.Spacing.md) {
@@ -811,11 +920,7 @@ struct ReaderView: View {
                 bottomBarButton("听书", tts.isSpeaking && !tts.isPaused ? "headphones.circle.fill" : "headphones") {
                     showTTS = true
                 }
-                bottomBarButton(themeId == "night" ? "日间" : "夜间",
-                                themeId == "night" ? "sun.max" : "moon") {
-                    var tx = Transaction(); tx.animation = nil
-                    withTransaction(tx) { themeId = themeId == "night" ? "paper" : "night" }
-                }
+                bottomBarButton("翻页", "rectangle.on.rectangle") { showPageTurn = true }
                 bottomBarButton("设置", "textformat.size") { showSettings = true }
             }
         }
@@ -932,6 +1037,24 @@ struct ReaderView: View {
 
     /// 从当前阅读页开始听：取当前页起始偏移到本章末尾，
     /// 听完自动续下一章（滚动模式按滚动进度估算起始偏移）。
+    /// 手动翻页时听书跟随到新页（续章/按页续读的程序翻页被抑制窗挡住）
+    private func followTTSIfNeeded() {
+        guard tts.isSpeaking, !tts.isPaused, Date() > ttsFollowSuppressUntil,
+              !reader.isLoading, reader.pagination != nil else { return }
+        ttsFollowSuppressUntil = Date().addingTimeInterval(1.2)
+        startTTSFromCurrentPage()
+    }
+
+    private func startTTSWhenReady(attempts: Int) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+            if reader.isLoading, attempts > 0 {
+                startTTSWhenReady(attempts: attempts - 1)
+            } else {
+                startTTSFromCurrentPage()
+            }
+        }
+    }
+
     private func startTTSFromCurrentPage() {
         guard let pages = reader.pagination, !pages.text.isEmpty else { return }
         let ns = pages.text as NSString
@@ -941,6 +1064,16 @@ struct ReaderView: View {
         } else {
             start = pages.ranges[safe: reader.pageIndex]?.location ?? 0
         }
+        if ttsMode == "page", !scrollMode, let range = pages.ranges[safe: reader.pageIndex] {
+            // 按页听书：只读本页，读完自动翻下一页继续
+            tts.onFinished = {
+                ttsFollowSuppressUntil = Date().addingTimeInterval(1.2)
+                turn(1)
+                startTTSWhenReady(attempts: 25)
+            }
+            tts.speak(title: "", text: ns.substring(with: range))
+            return
+        }
         let text = ns.substring(from: start)
         tts.onFinished = { continueTTSNextChapter() }
         tts.speak(title: "", text: text)
@@ -948,6 +1081,7 @@ struct ReaderView: View {
 
     private func continueTTSNextChapter() {
         guard currentIndex < chapters.count - 1 else { return }
+        ttsFollowSuppressUntil = Date().addingTimeInterval(3)
         reader.goToChapter(currentIndex + 1)
         Task {
             for _ in 0..<50 {
@@ -962,11 +1096,252 @@ struct ReaderView: View {
         }
     }
 
-    // MARK: - 设置面板
+    // MARK: - 设置面板（半窗快捷 + 更多设置详细，照源阅读）
 
     private var settingsSheet: some View {
         NavigationStack {
+            VStack(spacing: 14) {
+                // 排版预设：自定义/紧凑型/中号型
+                HStack(spacing: 10) {
+                    presetButton("自定义", "custom")
+                    presetButton("紧凑型", "compact")
+                    presetButton("中号型", "medium")
+                }
+                // 背景色
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 10) {
+                        ForEach(ReadTheme.all.filter { $0.id != "night" && $0.id != "black" }) { item in
+                            Button { themeId = item.id } label: {
+                                Text(item.name)
+                                    .font(.caption)
+                                    .padding(.horizontal, 12).padding(.vertical, 7)
+                                    .background(item.background, in: Capsule())
+                                    .foregroundStyle(item.text)
+                                    .overlay(Capsule().strokeBorder(
+                                        themeId == item.id ? DS.accent : Color.black.opacity(0.12),
+                                        lineWidth: themeId == item.id ? 2 : 1))
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(.vertical, 2)
+                }
+                // 简繁
+                Picker("简繁", selection: $scriptMode) {
+                    Text("简体").tag("simplified")
+                    Text("默认").tag("default")
+                    Text("繁体").tag("traditional")
+                }
+                .pickerStyle(.segmented)
+                HStack(spacing: 10) {
+                    Button {
+                        themeId = themeId == "green" ? "paper" : "green"
+                    } label: {
+                        Text("护眼模式").frame(maxWidth: .infinity).padding(.vertical, 10)
+                            .background(themeId == "green" ? DS.accent.opacity(0.18) : Color.black.opacity(0.05),
+                                        in: RoundedRectangle(cornerRadius: 8))
+                    }
+                    NavigationLink {
+                        detailedSettingsForm
+                    } label: {
+                        Text("字体").frame(maxWidth: .infinity).padding(.vertical, 10)
+                            .background(Color.black.opacity(0.05), in: RoundedRectangle(cornerRadius: 8))
+                    }
+                    NavigationLink {
+                        detailedSettingsForm
+                    } label: {
+                        Text("更多选项").frame(maxWidth: .infinity).padding(.vertical, 10)
+                            .background(Color.black.opacity(0.05), in: RoundedRectangle(cornerRadius: 8))
+                    }
+                }
+                .font(.subheadline)
+                .foregroundStyle(.primary)
+                // 亮度
+                HStack(spacing: 10) {
+                    Image(systemName: "sun.min").foregroundStyle(.secondary)
+                    Slider(value: Binding(get: { 0.55 - dim }, set: { dim = 0.55 - $0 }), in: 0...0.55)
+                        .tint(DS.accent)
+                    Image(systemName: "sun.max").foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 18)
+            .navigationTitle("阅读设置")
+            .navigationBarTitleDisplayMode(.inline)
+        }
+    }
+
+    private func presetButton(_ title: String, _ id: String) -> some View {
+        Button {
+            layoutPreset = id
+            switch id {
+            case "compact": fontSize = 17; lineSpacing = 6; pageMargin = 16
+            case "medium": fontSize = 19; lineSpacing = 9; pageMargin = 20
+            default: break
+            }
+        } label: {
+            Text(title)
+                .font(.subheadline)
+                .frame(maxWidth: .infinity).padding(.vertical, 9)
+                .background(layoutPreset == id ? DS.accent.opacity(0.16) : Color.black.opacity(0.05),
+                            in: RoundedRectangle(cornerRadius: 8))
+                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(
+                    layoutPreset == id ? DS.accent : Color.clear, lineWidth: 1.5))
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(.primary)
+    }
+
+    private func applyOrientation() {
+        guard let scene = UIApplication.shared.connectedScenes
+            .compactMap({ $0 as? UIWindowScene }).first else { return }
+        let mask: UIInterfaceOrientationMask = orientation == "portrait" ? .portrait
+            : (orientation == "landscape" ? .landscape : .allButUpsideDown)
+        scene.requestGeometryUpdate(.iOS(interfaceOrientations: mask)) { _ in }
+    }
+
+    /// 翻页半窗：仿真/平移/覆盖/淡出/滚动 + 点击区域 + 方向（照源阅读截图）
+    private var pageTurnSheet: some View {
+        NavigationStack {
             Form {
+                Section("翻页方式") {
+                    LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()),
+                                        GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
+                        pageTurnModeButton("仿真", "simulation")
+                        pageTurnModeButton("平移", "slide")
+                        pageTurnModeButton("覆盖", "cover")
+                        pageTurnModeButton("淡出", "fade")
+                    }
+                    pageTurnModeButton("滚动（全屏滚动）", "scroll")
+                }
+                Section("点击翻页区域") {
+                    tapActionPicker("左侧点击", $tapLeft)
+                    tapActionPicker("中间点击", $tapCenter)
+                    tapActionPicker("右侧点击", $tapRight)
+                }
+                Section("方向") {
+                    Picker("方向", selection: $orientation) {
+                        Text("竖屏").tag("portrait")
+                        Text("跟随系统").tag("system")
+                        Text("横屏").tag("landscape")
+                    }
+                    .pickerStyle(.segmented)
+                    .onChange(of: orientation) { _, _ in applyOrientation() }
+                }
+            }
+            .navigationTitle("翻页")
+            .navigationBarTitleDisplayMode(.inline)
+        }
+    }
+
+    private func pageTurnModeButton(_ title: String, _ id: String) -> some View {
+        Button { pageTurnMode = id } label: {
+            Text(title)
+                .font(.subheadline)
+                .frame(maxWidth: .infinity).padding(.vertical, 10)
+                .background(pageTurnMode == id ? DS.accent.opacity(0.14) : Color.black.opacity(0.04),
+                            in: RoundedRectangle(cornerRadius: 8))
+                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(
+                    pageTurnMode == id ? DS.accent : Color.black.opacity(0.15),
+                    lineWidth: pageTurnMode == id ? 2 : 1))
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(.primary)
+    }
+
+    private func tapActionPicker(_ title: String, _ value: Binding<String>) -> some View {
+        Picker(title, selection: value) {
+            Text("上一页").tag("prev")
+            Text("菜单").tag("menu")
+            Text("下一页").tag("next")
+            Text("无").tag("none")
+        }
+    }
+
+    private var detailedSettingsForm: some View {
+            Form {
+                Section("界面控制") {
+                    Picker("屏幕常亮", selection: $keepScreenMode) {
+                        Text("跟随系统").tag("system")
+                        Text("常亮").tag("always")
+                        Text("不常亮").tag("never")
+                    }
+                    .onChange(of: keepScreenMode) { _, _ in
+                        UIApplication.shared.isIdleTimerDisabled = effectiveKeepScreenOn
+                    }
+                    Picker("底部小横条", selection: $homeIndicator) {
+                        Text("自动隐藏").tag("auto")
+                        Text("显示").tag("show")
+                        Text("隐藏").tag("hide")
+                    }
+                    Picker("系统状态栏", selection: $statusBarMode) {
+                        Text("菜单页").tag("menu")
+                        Text("始终显示").tag("always")
+                        Text("始终隐藏").tag("hidden")
+                    }
+                    Toggle("长按弹出菜单", isOn: $longPressMenu)
+                    Toggle("滑动退出阅读", isOn: $swipeExit)
+                    HStack {
+                        Text("滑动退出灵敏度")
+                        Spacer()
+                        Text(String(format: "%.2f", swipeExitSensitivity)).monospacedDigit()
+                        Stepper("", value: $swipeExitSensitivity, in: 1...6, step: 0.5).labelsHidden()
+                    }
+                    Toggle("全屏滚动", isOn: Binding(
+                        get: { scrollMode },
+                        set: { pageTurnMode = $0 ? "scroll" : "slide" }))
+                }
+                Section("阅读内容配置") {
+                    Picker("标题位置", selection: $titlePosition) {
+                        Text("靠左").tag("left")
+                        Text("居中").tag("center")
+                        Text("靠右").tag("right")
+                    }
+                    Toggle("显示章节标题", isOn: $showTitle)
+                    stepperRow(title: "标题字号", value: $titleSize, range: 10...18, step: 1, unit: "")
+                    Picker("简繁转换", selection: $scriptMode) {
+                        Text("默认").tag("default")
+                        Text("简体").tag("simplified")
+                        Text("繁体").tag("traditional")
+                    }
+                }
+                Section("翻页配置") {
+                    Toggle("双指双击启动/关闭自动滚屏", isOn: $autoScrollGesture)
+                    Toggle("自动滚屏（自动翻页）", isOn: $autoTurning)
+                    HStack {
+                        Text("自动滚屏单页时间")
+                        Spacer()
+                        Text("\(Int(autoScrollSeconds)) 秒").monospacedDigit()
+                        Stepper("", value: $autoScrollSeconds, in: 2...30, step: 1).labelsHidden()
+                    }
+                    Picker("自动滚屏动画", selection: $autoScrollAnimation) {
+                        Text("覆盖").tag("cover")
+                        Text("平移").tag("slide")
+                        Text("淡出").tag("fade")
+                        Text("仿真").tag("simulation")
+                    }
+                    .onChange(of: autoScrollAnimation) { _, newValue in
+                        if autoTurning { pageTurnMode = newValue }
+                    }
+                    tapActionPicker("左侧点击", $tapLeft)
+                    tapActionPicker("中间点击", $tapCenter)
+                    tapActionPicker("右侧点击", $tapRight)
+                    Picker("方向", selection: $orientation) {
+                        Text("竖屏").tag("portrait")
+                        Text("跟随系统").tag("system")
+                        Text("横屏").tag("landscape")
+                    }
+                    .onChange(of: orientation) { _, _ in applyOrientation() }
+                }
+                Section("听书配置") {
+                    Picker("听书方式", selection: $ttsMode) {
+                        Text("按章听书").tag("chapter")
+                        Text("按页听书").tag("page")
+                    }
+                    Text("听书时手动翻页会自动跟随到新页继续读。")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
                 Section("主题") {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: DS.Spacing.md) {
@@ -1100,7 +1475,7 @@ struct ReaderView: View {
                         )
                 }
             }
-            .navigationTitle("阅读设置")
+            .navigationTitle("更多设置")
             .navigationBarTitleDisplayMode(.inline)
             .onChange(of: backgroundPickerItem) { _, item in
                 guard let item else { return }
@@ -1111,8 +1486,6 @@ struct ReaderView: View {
                     backgroundPickerItem = nil
                 }
             }
-        }
-        .presentationDetents([.medium, .large])
     }
 
     private func stepperRow(

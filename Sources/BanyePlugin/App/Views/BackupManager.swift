@@ -60,6 +60,12 @@ enum BackupManager {
         "reader.themeId", "reader.fontSize", "reader.lineSpacing", "reader.pageMargin",
         "reader.keepScreenOn", "reader.fontName", "reader.dim", "reader.pageTurnMode",
         "reader.filterEnabled", "reader.filterWords", "reader.immersive",
+        "reader.keepScreenMode", "reader.homeIndicator", "reader.statusBarMode",
+        "reader.longPressMenu", "reader.swipeExit", "reader.swipeExitSensitivity",
+        "reader.titlePosition", "reader.titleSize", "reader.showTitle", "reader.scriptMode",
+        "reader.tapLeft", "reader.tapCenter", "reader.tapRight", "reader.orientation",
+        "reader.autoScrollGesture", "reader.autoScrollSeconds", "reader.autoScrollAnimation",
+        "reader.ttsMode", "reader.layoutPreset",
         "shelf.autoResume", "discover.sourceUrl", "search.history",
         "tts.sourceId", "tts.voicePer", "tts.speed", "tts.customSources"
     ]
@@ -69,9 +75,13 @@ enum BackupManager {
         let defaults = UserDefaults.standard
         // 按键的已知类型取值，避免 NSNumber 把 Double 0 误判成 Bool
         let doubleKeys: Set<String> = ["reader.fontSize", "reader.lineSpacing",
-                                       "reader.pageMargin", "reader.dim", "tts.speed"]
+                                       "reader.pageMargin", "reader.dim", "tts.speed",
+                                       "reader.swipeExitSensitivity", "reader.titleSize",
+                                       "reader.autoScrollSeconds"]
         let boolKeys: Set<String> = ["reader.keepScreenOn", "reader.filterEnabled",
-                                     "reader.immersive", "shelf.autoResume"]
+                                     "reader.immersive", "shelf.autoResume",
+                                     "reader.longPressMenu", "reader.swipeExit",
+                                     "reader.showTitle", "reader.autoScrollGesture"]
         for key in defaultKeys {
             guard defaults.object(forKey: key) != nil else { continue }
             if doubleKeys.contains(key) {

@@ -20,7 +20,7 @@ public final class BanyePluginEntry: NSObject, GnoixPluginEntryPoint {
 @MainActor
 public final class BanyeModule: GnoixModule {
     public static var descriptor: GnoixModuleDescriptor {
-        GnoixModuleDescriptor(id: "banye", title: "阅读", iconSystemName: "book.fill", order: 51, version: "1.5.26")
+        GnoixModuleDescriptor(id: "banye", title: "阅读", iconSystemName: "book.fill", order: 51, version: "1.6.0")
     }
     public static var capabilities: Set<GnoixCapability> { [.backgroundAudio, .largeCache] }
     private var context: GnoixModuleContext?
@@ -116,7 +116,11 @@ struct BanyeRootView: View {
                 .presentationDragIndicator(.visible)
         }
         .environmentObject(chrome)
-        .onAppear { chrome.setReading(false) }
+        .onAppear {
+            chrome.setReading(false)
+            GitHubBackupManager.shared.startAutoCheck(
+                shelf: BookshelfRepository.shared, sourceRepo: BookSourceRepository.shared)
+        }
         .onChange(of: page) { _, newPage in visited.insert(newPage) }
     }
 

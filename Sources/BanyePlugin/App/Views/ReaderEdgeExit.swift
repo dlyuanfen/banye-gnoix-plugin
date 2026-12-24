@@ -5,6 +5,7 @@ import UIKit
 /// Vertical pans must fail its direction check before they can dismiss the reader.
 struct ReaderEdgeExit: UIViewRepresentable {
     let enabled: Bool
+    var sensitivity: Double = 3
     let onExit: () -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator(onExit: onExit) }
@@ -16,12 +17,14 @@ struct ReaderEdgeExit: UIViewRepresentable {
             coordinator?.attach(from: view)
         }
         context.coordinator.enabled = enabled
+        context.coordinator.sensitivity = sensitivity
         return view
     }
 
     func updateUIView(_ uiView: AttachmentView, context: Context) {
         context.coordinator.onExit = onExit
         context.coordinator.enabled = enabled
+        context.coordinator.sensitivity = sensitivity
         context.coordinator.recognizer.isEnabled = enabled
         context.coordinator.attach(from: uiView)
     }
@@ -41,6 +44,7 @@ struct ReaderEdgeExit: UIViewRepresentable {
 
     final class Coordinator: NSObject, UIGestureRecognizerDelegate {
         var enabled = true
+        var sensitivity: Double = 3
         var onExit: () -> Void
         weak var host: UIView?
         lazy var recognizer: UIScreenEdgePanGestureRecognizer = {
@@ -89,7 +93,7 @@ struct ReaderEdgeExit: UIViewRepresentable {
         @objc private func handle(_ gesture: UIScreenEdgePanGestureRecognizer) {
             guard enabled, gesture.state == .ended else { return }
             let translation = gesture.translation(in: host)
-            if PageTurnGesture.shouldExit(horizontal: translation.x, vertical: translation.y) {
+            if PageTurnGesture.shouldExit(horizontal: translation.x, vertical: translation.y, sensitivity: sensitivity) {
                 onExit()
             }
         }
@@ -100,5 +104,82 @@ extension View {
     /// 左侧边缘右滑退出本级（搜索/详情/设置等独立页面）。
     func edgeSwipeBack(_ action: @escaping () -> Void) -> some View {
         background(ReaderEdgeExit(enabled: true, onExit: action))
+    }
+}
+
+/// 双指双击（源阅读自动滚屏手势）：挂在宿主控制器 view 上，不挡正文触摸。
+struct TwoFingerDoubleTap: UIViewRepresentable {
+    let enabled: Bool
+    let onToggle: () -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(onToggle: onToggle) }
+
+    func makeUIView(context: Context) -> ReaderEdgeExit.AttachmentView {
+        let view = ReaderEdgeExit.AttachmentView()
+        view.isUserInteractionEnabled = false
+        view.onAttach = { [weak coordinator = context.coordinator] view in
+            coordinator?.attach(from: view)
+        }
+        context.coordinator.enabled = enabled
+        return view
+    }
+
+    func updateUIView(_ uiView: ReaderEdgeExit.AttachmentView, context: Context) {
+        context.coordinator.onToggle = onToggle
+        context.coordinator.enabled = enabled
+        context.coordinator.recognizer.isEnabled = enabled
+        context.coordinator.attach(from: uiView)
+    }
+
+    static func dismantleUIView(_ uiView: ReaderEdgeExit.AttachmentView, coordinator: Coordinator) {
+        uiView.onAttach = nil
+        coordinator.detach()
+    }
+
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        var enabled = true
+        var onToggle: () -> Void
+        weak var host: UIView?
+        lazy var recognizer: UITapGestureRecognizer = {
+            let gesture = UITapGestureRecognizer(target: self, action: #selector(handle))
+            gesture.numberOfTouchesRequired = 2
+            gesture.numberOfTapsRequired = 2
+            gesture.cancelsTouchesInView = false
+            gesture.delegate = self
+            return gesture
+        }()
+
+        init(onToggle: @escaping () -> Void) { self.onToggle = onToggle }
+
+        func attach(from view: UIView) {
+            guard view.window != nil else { return }
+            var responder: UIResponder? = view
+            while let current = responder {
+                if let controller = current as? UIViewController {
+                    guard host !== controller.view else { return }
+                    detach()
+                    host = controller.view
+                    controller.view.addGestureRecognizer(recognizer)
+                    recognizer.isEnabled = enabled
+                    return
+                }
+                responder = current.next
+            }
+        }
+
+        func detach() {
+            host?.removeGestureRecognizer(recognizer)
+            host = nil
+        }
+
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                               shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
+            true
+        }
+
+        @objc private func handle() {
+            guard enabled else { return }
+            onToggle()
+        }
     }
 }
