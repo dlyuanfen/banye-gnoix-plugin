@@ -40,8 +40,7 @@ struct ReaderFont: Identifiable {
 /// 整页静态页：Equatable，翻页动画每帧只平移图层，不重排三页文本（不用 drawingGroup 位图缓存）。
 private struct ReaderPageSheet: View, Equatable {
     let title: String
-    let footerLeft: String
-    let pageText: String
+    let footerRight: String
     let bodyText: String
     let margin: Double
     let contentWidth: Double
@@ -67,10 +66,9 @@ private struct ReaderPageSheet: View, Equatable {
                 .clipped()
             if !immersive {
                 HStack {
-                    Text(footerLeft)
+                    ReaderFooterLeft()
                     Spacer()
-                    Text(pageText)
-                    ReaderBattery()
+                    Text(footerRight)
                 }
                 .font(.caption2).monospacedDigit()
                 .foregroundStyle(textColor.opacity(0.6)).frame(height: 14)
@@ -188,7 +186,7 @@ struct ReaderView: View {
                     VStack(spacing: 6) {
                         scrollReader(layout: layout)
                             .frame(width: layout.width, height: max(1, geometry.size.height - 28))
-                        if !immersive { pageFooter(pageText: "已读 \(Int(scrollProgress * 100))%", margin: 0) }
+                        if !immersive { pageFooter(rightText: bookPercentText(chapterFraction: scrollProgress), margin: 0) }
                     }
                     .padding(.horizontal, margin).padding(.top, 2).padding(.bottom, 4)
                 } else {
@@ -429,12 +427,19 @@ struct ReaderView: View {
         }
     }
 
-    private func pageFooter(pageText: String, margin: Double) -> some View {
+    /// 全书进度百分比：(当前章 + 章内进度) / 总章数，两位小数，如 1.23%
+    private func bookPercentText(chapterFraction: Double) -> String {
+        guard !chapters.isEmpty else { return "0.00%" }
+        let fraction = min(1, max(0, chapterFraction))
+        let percent = min(1, max(0, (Double(currentIndex) + fraction) / Double(chapters.count)))
+        return String(format: "%.2f%%", percent * 100)
+    }
+
+    private func pageFooter(rightText: String, margin: Double) -> some View {
         HStack {
-            Text("\(currentIndex + 1) / \(chapters.count)")
+            ReaderFooterLeft()
             Spacer()
-            Text(pageText)
-            ReaderBattery()
+            Text(rightText)
         }
         .font(.caption2).monospacedDigit()
         .foregroundStyle(theme.text.opacity(0.6)).frame(height: 16)
@@ -446,12 +451,20 @@ struct ReaderView: View {
                                               @ViewBuilder content: () -> Content) -> some View {
         VStack(spacing: 6) {
             content()
-            if !immersive { pageFooter(pageText: pageText, margin: margin) }
+            if !immersive { pageFooter(rightText: pageText, margin: margin) }
         }
         .padding(.top, 8)
         .padding(.bottom, 4)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(theme.background)
+    }
+
+    /// 页脚右侧：章内页码 + 全书百分比，如「3/7  1.23%」
+    private func footerRightText(pages: TextPagination, relative: Int) -> String {
+        let total = max(1, pages.ranges.count)
+        let page = min(max(reader.pageIndex + relative + 1, 1), total)
+        let fraction = Double(page - 1) / Double(total)
+        return "\(page)/\(total)  \(bookPercentText(chapterFraction: fraction))"
     }
 
     private func renderedPage(_ pages: TextPagination, layout: PageLayout, screenWidth: Double, screenHeight: Double, margin: Double) -> some View {
@@ -463,8 +476,7 @@ struct ReaderView: View {
             ForEach(-1...1, id: \.self) { relative in
                 ReaderPageSheet(
                     title: chapters[safe: currentIndex]?.title ?? "正文",
-                    footerLeft: "\(currentIndex + 1) / \(chapters.count)",
-                    pageText: "\(min(max(pageNumber + relative + 1, 1), pages.ranges.count)) / \(pages.ranges.count) 页",
+                    footerRight: footerRightText(pages: pages, relative: relative),
                     bodyText: pages.ranges.indices.contains(pageNumber + relative)
                         ? (pages.text.isEmpty ? "本章暂无正文（源站返回占位图），请换源" : pages.text(at: pageNumber + relative))
                         : (relative < 0 ? "上一章" : "下一章"),
@@ -1379,19 +1391,21 @@ extension Array {
     }
 }
 
-/// 阅读页电量标识：状态栏隐藏时补回电量信息。
-/// 监听系统电量与充电状态变化；模拟器电量不可用（-1）时显示 "—"。
-struct ReaderBattery: View {
+/// 阅读页脚左侧：电量% + 电池图标 + 时间（HH:mm），如「65% 🔋 14:14」。
+/// 监听系统电量与充电状态变化；模拟器电量不可用（-1）时显示 "—"；时间每 30 秒刷新。
+struct ReaderFooterLeft: View {
     @State private var level: Float = -1
     @State private var charging = false
 
     var body: some View {
         HStack(spacing: 4) {
-            Image(systemName: iconName)
-                .font(.caption2)
             Text(level >= 0 ? "\(Int((level * 100).rounded()))%" : "—")
-                .font(.caption2).monospacedDigit()
+            Image(systemName: iconName)
+            TimelineView(.periodic(from: Date(), by: 30)) { context in
+                Text(Self.timeFormatter.string(from: context.date))
+            }
         }
+        .font(.caption2).monospacedDigit()
         .accessibilityElement(children: .combine)
         .accessibilityLabel("电量 \(level >= 0 ? "\(Int((level * 100).rounded()))%" : "未知")")
         .onAppear {
@@ -1405,6 +1419,12 @@ struct ReaderBattery: View {
             for: UIDevice.batteryStateDidChangeNotification
         )) { _ in refresh() }
     }
+
+    private static let timeFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "HH:mm"
+        return formatter
+    }()
 
     private var iconName: String {
         if charging { return "battery.100percent.bolt" }
