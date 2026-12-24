@@ -54,6 +54,8 @@ private struct ReaderPageSheet: View, Equatable {
     let lineSpacing: Double
     let immersive: Bool
     let backgroundRevision: Int
+    /// 顶部安全区高度：背景铺满全屏，正文仍从安全区下方开始
+    let topInset: Double
 
     var body: some View {
         VStack(spacing: 2) {
@@ -76,7 +78,7 @@ private struct ReaderPageSheet: View, Equatable {
                 .padding(.horizontal, margin + 12)
             }
         }
-        .padding(.top, 2)
+        .padding(.top, 2 + topInset) // 1.5.17 背景铺满顶部安全区，正文位置不变
         .padding(.bottom, 6) // 1.5.14 页脚只上移一点点
         .frame(width: screenWidth, height: screenHeight, alignment: .top)
         .background {
@@ -174,9 +176,12 @@ struct ReaderView: View {
     var body: some View {
         GeometryReader { geometry in
             let margin = min(44, max(10, pageMargin))
+            // 1.5.17：根视图忽略上下安全区，geometry 为全屏尺寸；
+            // 分页高度扣掉顶部安全区，正文/页脚位置与之前一致，只是背景铺满顶部
+            let topInset = geometry.safeAreaInsets.top
             let layout = PageLayout(
                 width: max(1, geometry.size.width - margin * 2),
-                height: max(1, geometry.size.height - 24), // 1.5.14 页脚上移6：顶2+正文+间距2+页脚14+底6=满屏，分页同步
+                height: max(1, geometry.size.height - topInset - 24), // 1.5.14 页脚上移6：顶2+正文+间距2+页脚14+底6=满屏，分页同步
                 fontSize: min(30, max(14, fontSize)), lineSpacing: min(20, max(2, lineSpacing)),
                 fontName: fontName
             )
@@ -185,14 +190,14 @@ struct ReaderView: View {
                 if scrollMode {
                     VStack(spacing: 6) {
                         scrollReader(layout: layout)
-                            .frame(width: layout.width, height: max(1, geometry.size.height - 34))
+                            .frame(width: layout.width, height: max(1, geometry.size.height - topInset - 34))
                         if !immersive { pageFooter(rightText: bookPercentText(chapterFraction: scrollProgress), margin: 0) }
                     }
-                    .padding(.horizontal, margin).padding(.top, 2).padding(.bottom, 10) // 1.5.14 页脚上移一点点
+                    .padding(.horizontal, margin).padding(.top, 2 + topInset).padding(.bottom, 10) // 1.5.14 页脚上移一点点
                 } else {
                     // 整页翻：页眉/正文/页脚是一整张全屏页一起滑动，无框架感
                     page(layout: layout, screenWidth: geometry.size.width,
-                         screenHeight: geometry.size.height, margin: margin)
+                         screenHeight: geometry.size.height, margin: margin, topInset: topInset)
                         .frame(width: geometry.size.width, height: geometry.size.height)
                 }
                 // 阅读页调光：纯黑覆盖层压暗，不影响点击（allowsHitTesting false）
@@ -218,8 +223,8 @@ struct ReaderView: View {
                 reader.configure(layout)
             }
         }
-        // 页脚紧贴屏幕底部（忽略底部安全区），像参考阅读器
-        .ignoresSafeArea(.container, edges: .bottom)
+        // 全屏：背景铺满顶部安全区（不再有白色条），页脚紧贴屏幕底部
+        .ignoresSafeArea(.container, edges: [.top, .bottom])
         .statusBarHidden(true)
         .onAppear {
             UIApplication.shared.isIdleTimerDisabled = keepScreenOn
@@ -365,7 +370,7 @@ struct ReaderView: View {
         }
     }
 
-    private func page(layout: PageLayout, screenWidth: Double, screenHeight: Double, margin: Double) -> some View {
+    private func page(layout: PageLayout, screenWidth: Double, screenHeight: Double, margin: Double, topInset: Double) -> some View {
         ZStack {
             if reader.isLoading {
                 ProgressView("正在加载正文…").tint(theme.text)
@@ -376,7 +381,7 @@ struct ReaderView: View {
                     Button("换源") { showSourceSwitch = true }.buttonStyle(.bordered)
                 }
             } else if let pages = reader.pagination {
-                renderedPage(pages, layout: layout, screenWidth: screenWidth, screenHeight: screenHeight, margin: margin)
+                renderedPage(pages, layout: layout, screenWidth: screenWidth, screenHeight: screenHeight, margin: margin, topInset: topInset)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -491,7 +496,7 @@ struct ReaderView: View {
         return "\(page)/\(total)  \(String(format: "%.2f%%", percent))"
     }
 
-    private func renderedPage(_ pages: TextPagination, layout: PageLayout, screenWidth: Double, screenHeight: Double, margin: Double) -> some View {
+    private func renderedPage(_ pages: TextPagination, layout: PageLayout, screenWidth: Double, screenHeight: Double, margin: Double, topInset: Double) -> some View {
         let pageNumber = reader.pageIndex
         let label = pages.text.isEmpty ? "本章暂无正文" : pages.text(at: pageNumber)
         let offset = reduceMotion ? 0 : settlingOffset ?? PageTurnGesture.offset(
@@ -506,7 +511,7 @@ struct ReaderView: View {
                     screenWidth: screenWidth, screenHeight: screenHeight,
                     background: theme.background, textColor: theme.text,
                     fontName: fontName, fontSize: fontSize, lineSpacing: lineSpacing,
-                    immersive: immersive, backgroundRevision: backgroundStore.revision)
+                    immersive: immersive, backgroundRevision: backgroundStore.revision, topInset: topInset)
                 .equatable()
                 .overlay(alignment: .leading) {
                     if shadowOpacity(relative: relative, offset: offset) != .clear {
@@ -731,6 +736,7 @@ struct ReaderView: View {
         .foregroundStyle(.black)
         .padding(.horizontal, DS.Spacing.lg)
         .padding(.vertical, DS.Spacing.md)
+        .safeAreaPadding(.top) // 1.5.17 全屏后顶栏避开刘海，白底仍铺到顶
         .background(Color.white)
     }
 
