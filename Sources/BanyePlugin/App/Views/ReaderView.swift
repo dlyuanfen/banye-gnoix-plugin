@@ -1391,16 +1391,18 @@ extension Array {
     }
 }
 
-/// 阅读页脚左侧：电量% + 电池图标 + 时间（HH:mm），如「65% 🔋 14:14」。
+/// 阅读页脚左侧：电量%内嵌电池图标内显示 + 时间（HH:mm），如「[65%] 14:14」。
 /// 监听系统电量与充电状态变化；模拟器电量不可用（-1）时显示 "—"；时间每 30 秒刷新。
 struct ReaderFooterLeft: View {
     @State private var level: Float = -1
     @State private var charging = false
 
     var body: some View {
-        HStack(spacing: 4) {
-            Text(level >= 0 ? "\(Int((level * 100).rounded()))%" : "—")
-            Image(systemName: iconName)
+        HStack(spacing: 5) {
+            BatteryPercentView(level: level)
+            if charging {
+                Image(systemName: "bolt.fill").font(.system(size: 8))
+            }
             TimelineView(.periodic(from: Date(), by: 30)) { context in
                 Text(Self.timeFormatter.string(from: context.date))
             }
@@ -1426,16 +1428,6 @@ struct ReaderFooterLeft: View {
         return formatter
     }()
 
-    private var iconName: String {
-        if charging { return "battery.100percent.bolt" }
-        switch level {
-        case 0.75...: return "battery.75"
-        case 0.5..<0.75: return "battery.50"
-        case 0.25..<0.5: return "battery.25"
-        case 0..<0.25: return "battery.0"
-        default: return "battery.100"
-        }
-    }
 
     private func refresh() {
         let device = UIDevice.current
@@ -1445,6 +1437,33 @@ struct ReaderFooterLeft: View {
     }
 }
 
+
+/// 电池图标，电量百分比数字内嵌在电池框内（填充条按电量比例，数字居中压在填充上）。
+private struct BatteryPercentView: View {
+    let level: Float // 0~1，-1 未知
+
+    var body: some View {
+        HStack(spacing: 1) {
+            ZStack {
+                RoundedRectangle(cornerRadius: 4)
+                    .stroke(lineWidth: 1)
+                GeometryReader { geo in
+                    RoundedRectangle(cornerRadius: 3)
+                        .opacity(0.45)
+                        .frame(width: max(0, (geo.size.width - 2) * CGFloat(min(1, max(0, level)))))
+                        .padding(1)
+                }
+                Text(level >= 0 ? "\(Int((level * 100).rounded()))%" : "—")
+                    .font(.system(size: 9, weight: .semibold)).monospacedDigit()
+            }
+            .frame(width: 38, height: 14)
+            // 电池正极小凸起
+            RoundedRectangle(cornerRadius: 1)
+                .frame(width: 2, height: 6)
+                .opacity(0.7)
+        }
+    }
+}
 
 /// 阅读进度节流器（引用类型，供 loader 闭包捕获）：
 /// 章节变化立即保存，章内翻页最多 3 秒保存一次，退出时 flush。
