@@ -35,6 +35,63 @@ struct ReaderFont: Identifiable {
     ]
 }
 
+
+/// 整页静态页：Equatable，翻页动画每帧只平移图层，不重排三页文本（不用 drawingGroup 位图缓存）。
+private struct ReaderPageSheet: View, Equatable {
+    let title: String
+    let footerLeft: String
+    let pageText: String
+    let bodyText: String
+    let margin: Double
+    let contentWidth: Double
+    let contentHeight: Double
+    let screenWidth: Double
+    let screenHeight: Double
+    let background: Color
+    let textColor: Color
+    let fontName: String
+    let fontSize: Double
+    let lineSpacing: Double
+    let immersive: Bool
+
+    var body: some View {
+        VStack(spacing: 2) {
+            if !immersive {
+                HStack {
+                    Text(title).lineLimit(1)
+                    Spacer()
+                    ReaderClock()
+                }
+                .font(.caption).foregroundStyle(textColor.opacity(0.6))
+                .frame(height: 18)
+                .padding(.horizontal, margin)
+            }
+            Text(bodyText)
+                .font(Font(PageLayout.font(name: fontName, size: fontSize)))
+                .lineSpacing(lineSpacing)
+                .foregroundStyle(textColor)
+                .frame(width: contentWidth, height: contentHeight, alignment: .topLeading)
+                .clipped()
+            if !immersive {
+                HStack {
+                    Text(footerLeft)
+                    Spacer()
+                    Text(pageText)
+                    ReaderBattery()
+                }
+                .font(.caption2).monospacedDigit()
+                .foregroundStyle(textColor.opacity(0.6)).frame(height: 14)
+                .padding(.horizontal, margin)
+            }
+        }
+        .padding(.top, 6)
+        .padding(.bottom, 0)
+        .frame(width: screenWidth, height: screenHeight, alignment: .top)
+        .background(background)
+        .clipped()
+    }
+}
+
 /// 按屏幕逐页阅读，保留章内文字位置并支持跨章翻页。
 struct ReaderView: View {
     let book: Book
@@ -116,7 +173,7 @@ struct ReaderView: View {
             let margin = min(44, max(10, pageMargin))
             let layout = PageLayout(
                 width: max(1, geometry.size.width - margin * 2),
-                height: max(1, geometry.size.height - 54),
+                height: max(1, geometry.size.height - 42),
                 fontSize: min(30, max(14, fontSize)), lineSpacing: min(20, max(2, lineSpacing)),
                 fontName: fontName
             )
@@ -331,7 +388,7 @@ struct ReaderView: View {
             else if location.x > screenWidth * 0.7 { animatedTurn(1, screenWidth: screenWidth) }
             else { withAnimation(DS.Motion.quick) { showControls = true } }
         }
-        .gesture(DragGesture(minimumDistance: 8, coordinateSpace: .named("readerScreen"))
+        .gesture(DragGesture(minimumDistance: 4, coordinateSpace: .named("readerScreen"))
             .updating($dragTranslation) { value, translation, transaction in
                 guard !PageTurnGesture.isExitEdge(startX: value.startLocation.x),
                       settlingOffset == nil, !showCopyActions, !showControls,
@@ -381,7 +438,7 @@ struct ReaderView: View {
 
     private func pageFooter(pageText: String, margin: Double) -> some View {
         HStack {
-            Text("\(currentIndex + 1) / \(chapters.count) · v1.5.4")
+            Text("\(currentIndex + 1) / \(chapters.count) · v1.5.5")
             Spacer()
             Text(pageText)
             ReaderBattery()
@@ -412,22 +469,20 @@ struct ReaderView: View {
             horizontal: dragTranslation.width, vertical: dragTranslation.height, width: screenWidth)
         let visual = ZStack {
             ForEach(-1...1, id: \.self) { relative in
-                fullPageSheet(pageText: "\(min(max(pageNumber + relative + 1, 1), pages.ranges.count)) / \(pages.ranges.count) 页",
-                              margin: margin) {
-                    if pages.ranges.indices.contains(pageNumber + relative) {
-                        pageContent(pages, page: pageNumber + relative)
-                            .frame(width: layout.width, height: layout.height)
-                    } else {
-                        Text(relative < 0 ? "上一章" : "下一章")
-                            .font(.caption).foregroundStyle(theme.text.opacity(0.6))
-                            .frame(width: layout.width, height: layout.height)
-                    }
-                }
-                .frame(width: screenWidth, height: screenHeight)
-                .clipped()
-                // 整页预渲染为一张位图，动画只平移图层，120Hz 不掉帧
+                ReaderPageSheet(
+                    title: chapters[safe: currentIndex]?.title ?? "正文",
+                    footerLeft: "\(currentIndex + 1) / \(chapters.count) · v1.5.5",
+                    pageText: "\(min(max(pageNumber + relative + 1, 1), pages.ranges.count)) / \(pages.ranges.count) 页",
+                    bodyText: pages.ranges.indices.contains(pageNumber + relative)
+                        ? (pages.text.isEmpty ? "本章暂无正文（源站返回占位图），请换源" : pages.text(at: pageNumber + relative))
+                        : (relative < 0 ? "上一章" : "下一章"),
+                    margin: margin, contentWidth: layout.width, contentHeight: layout.height,
+                    screenWidth: screenWidth, screenHeight: screenHeight,
+                    background: theme.background, textColor: theme.text,
+                    fontName: fontName, fontSize: fontSize, lineSpacing: lineSpacing,
+                    immersive: immersive)
+                .equatable()
                 .overlay(alignment: .leading) {
-                    // 覆盖/仿真时盖入页左缘一条细线代替阴影（阴影是离屏渲染，掉帧）
                     if shadowOpacity(relative: relative, offset: offset) != .clear {
                         Rectangle().fill(Color.black.opacity(0.12)).frame(width: 1)
                     }
@@ -529,7 +584,7 @@ struct ReaderView: View {
         settlingOffset = 0
         let chapter = currentIndex
         let page = reader.pageIndex
-        withAnimation(.easeOut(duration: 0.3), completionCriteria: .removed) {
+        withAnimation(.timingCurve(0.25, 0.1, 0.25, 1, duration: 0.28), completionCriteria: .removed) {
             settlingOffset = -Double(direction) * screenWidth
         } completion: {
             guard settlingID == id else { return }
@@ -572,7 +627,7 @@ struct ReaderView: View {
         let chapter = currentIndex
         let page = reader.pageIndex
         // 手指离开后仅补完剩余位移；点击翻页不经过此动画。
-        withAnimation(.easeOut(duration: 0.26), completionCriteria: .removed) {
+        withAnimation(.timingCurve(0.25, 0.1, 0.25, 1, duration: 0.24), completionCriteria: .removed) {
             settlingOffset = direction == 0 ? 0 : -Double(direction) * screenWidth
         } completion: {
             guard settlingID == id else { return }
