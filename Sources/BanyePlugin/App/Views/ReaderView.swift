@@ -58,16 +58,7 @@ private struct ReaderPageSheet: View, Equatable {
 
     var body: some View {
         VStack(spacing: 2) {
-            if !immersive {
-                HStack {
-                    Text(title).lineLimit(1)
-                    Spacer()
-                    ReaderClock()
-                }
-                .font(.caption).foregroundStyle(textColor.opacity(0.6))
-                .frame(height: 18)
-                .padding(.horizontal, margin)
-            }
+            // 1.5.11：页眉章节名/时间去掉，正文直接顶到顶部
             Text(bodyText)
                 .font(Font(PageLayout.font(name: fontName, size: fontSize)))
                 .lineSpacing(lineSpacing)
@@ -187,7 +178,7 @@ struct ReaderView: View {
             let margin = min(44, max(10, pageMargin))
             let layout = PageLayout(
                 width: max(1, geometry.size.width - margin * 2),
-                height: max(1, geometry.size.height - 42),
+                height: max(1, geometry.size.height - 22),
                 fontSize: min(30, max(14, fontSize)), lineSpacing: min(20, max(2, lineSpacing)),
                 fontName: fontName
             )
@@ -195,7 +186,6 @@ struct ReaderView: View {
                 ReaderBackgroundView(fallback: theme.background)
                 if scrollMode {
                     VStack(spacing: 12) {
-                        if !immersive { pageHeader(margin: 0) }
                         scrollReader(layout: layout)
                             .frame(width: layout.width, height: layout.height)
                         if !immersive { pageFooter(pageText: "已读 \(Int(scrollProgress * 100))%", margin: 0) }
@@ -439,17 +429,6 @@ struct ReaderView: View {
         }
     }
 
-    private func pageHeader(margin: Double) -> some View {
-        HStack {
-            Text(chapters[safe: currentIndex]?.title ?? "正文").lineLimit(1)
-            Spacer()
-            ReaderClock()
-        }
-        .font(.caption).foregroundStyle(theme.text.opacity(0.6))
-        .frame(height: 20)
-        .padding(.horizontal, margin)
-    }
-
     private func pageFooter(pageText: String, margin: Double) -> some View {
         HStack {
             Text("\(currentIndex + 1) / \(chapters.count)")
@@ -466,7 +445,6 @@ struct ReaderView: View {
     private func fullPageSheet<Content: View>(pageText: String, margin: Double,
                                               @ViewBuilder content: () -> Content) -> some View {
         VStack(spacing: 6) {
-            if !immersive { pageHeader(margin: margin) }
             content()
             if !immersive { pageFooter(pageText: pageText, margin: margin) }
         }
@@ -1398,53 +1376,6 @@ extension Array {
     /// 安全下标，越界返回 nil
     subscript(safe index: Int) -> Element? {
         indices.contains(index) ? self[index] : nil
-    }
-}
-
-/// 阅读页时钟：阅读时系统状态栏被隐藏，这里显示当前时间。
-///
-/// 只在跨分钟时刷新，不做每秒轮询；进入前台时立即校正，
-/// 避免后台待机后显示停在旧时间。
-struct ReaderClock: View {
-    @Environment(\.scenePhase) private var scenePhase
-    @State private var now = Date()
-
-    private static let formatter: DateFormatter = {
-        let formatter = DateFormatter()
-        // 跟随系统 12/24 小时制
-        formatter.locale = .current
-        formatter.setLocalizedDateFormatFromTemplate("j:mm")
-        return formatter
-    }()
-
-    var body: some View {
-        Text(Self.formatter.string(from: now))
-            .accessibilityLabel("当前时间 \(Self.formatter.string(from: now))")
-            .task(id: scenePhase) {
-                guard scenePhase == .active else { return }
-                now = Date()
-                // 先对齐到下一个整分钟，之后每分钟刷新一次
-                while !Task.isCancelled {
-                    let next = Self.nextMinute(after: Date())
-                    let gap = next.timeIntervalSinceNow
-                    if gap > 0 {
-                        try? await Task.sleep(nanoseconds: UInt64(gap * 1_000_000_000))
-                    }
-                    guard !Task.isCancelled else { return }
-                    now = Date()
-                }
-            }
-    }
-
-    private static func nextMinute(after date: Date) -> Date {
-        let calendar = Calendar.current
-        guard let next = calendar.nextDate(
-            after: date, matching: DateComponents(second: 0),
-            matchingPolicy: .nextTime
-        ) else {
-            return date.addingTimeInterval(60)
-        }
-        return next
     }
 }
 
