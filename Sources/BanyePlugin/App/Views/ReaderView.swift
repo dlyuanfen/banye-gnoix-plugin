@@ -188,12 +188,22 @@ struct ReaderView: View {
             // 1.5.19：根视图忽略上下安全区后 geometry.safeAreaInsets.top 为 0，
             // 正文会顶进刘海；改从窗口取真实顶部安全区，背景铺顶、正文下移安全区下
             // 1.5.20：正文在安全区下再下移一行半（行高=字号+行距），分页高度同步扣减
+            let clampedFontSize = min(30, max(14, fontSize))
+            let clampedLineSpacing = min(20, max(2, lineSpacing))
             let topInset = max(Double(geometry.safeAreaInsets.top), Self.windowTopInset)
-                + (min(30, max(14, fontSize)) + min(20, max(2, lineSpacing))) * 1.5
+                + (clampedFontSize + clampedLineSpacing) * 1.5
+            // 1.5.21：整体下移一行半后，分页高度取整行会剩不到一行的余量，
+            // 底部没铺满；把余量摊到每行行距里（每行只多约1pt），
+            // 正文最后一行刚好落到页脚上方，底部无空档
+            let rawHeight = max(1, Double(geometry.size.height) - topInset - 24)
+            let lineCount = max(1, Int((rawHeight + clampedLineSpacing) / (clampedFontSize + clampedLineSpacing)))
+            let filledLineSpacing = lineCount > 1
+                ? max(clampedLineSpacing, (rawHeight - Double(lineCount) * clampedFontSize) / Double(lineCount - 1))
+                : clampedLineSpacing
             let layout = PageLayout(
                 width: max(1, Double(geometry.size.width) - margin * 2),
-                height: max(1, Double(geometry.size.height) - topInset - 24), // 1.5.14 页脚上移6：顶2+正文+间距2+页脚14+底6=满屏，分页同步
-                fontSize: min(30, max(14, fontSize)), lineSpacing: min(20, max(2, lineSpacing)),
+                height: rawHeight, // 顶2+正文+间距2+页脚14+底6=满屏，分页同步
+                fontSize: clampedFontSize, lineSpacing: filledLineSpacing,
                 fontName: fontName
             )
             ZStack {
@@ -521,7 +531,7 @@ struct ReaderView: View {
                     margin: margin, contentWidth: layout.width, contentHeight: layout.height,
                     screenWidth: screenWidth, screenHeight: screenHeight,
                     background: theme.background, textColor: theme.text,
-                    fontName: fontName, fontSize: fontSize, lineSpacing: lineSpacing,
+                    fontName: fontName, fontSize: layout.fontSize, lineSpacing: layout.lineSpacing,
                     immersive: immersive, backgroundRevision: backgroundStore.revision, topInset: topInset)
                 .equatable()
                 .overlay(alignment: .leading) {
