@@ -70,7 +70,7 @@ private struct ReaderPageSheet: View, Equatable {
                     Spacer()
                     Text(footerRight)
                 }
-                .font(.caption2).monospacedDigit()
+                .font(.system(size: 10)).monospacedDigit()
                 .foregroundStyle(textColor.opacity(0.6)).frame(height: 14)
                 // 1.5.7：页脚左右向中间内缩，避免贴边被圆角/遮盖
                 .padding(.horizontal, margin + 12)
@@ -441,7 +441,7 @@ struct ReaderView: View {
             Spacer()
             Text(rightText)
         }
-        .font(.caption2).monospacedDigit()
+        .font(.system(size: 10)).monospacedDigit()
         .foregroundStyle(theme.text.opacity(0.6)).frame(height: 16)
         .padding(.horizontal, margin + 12)
     }
@@ -1413,23 +1413,23 @@ extension Array {
     }
 }
 
-/// 阅读页脚左侧：电量%内嵌电池图标内显示 + 时间（HH:mm），如「[65%] 14:14」。
-/// 监听系统电量与充电状态变化；模拟器电量不可用（-1）时显示 "—"；时间每 30 秒刷新。
+/// 阅读页脚左侧：小电池图标（无数字、填充按电量比例）+ 时间（HH:mm）。
+/// 监听系统电量与充电状态变化；模拟器电量不可用（-1）时填充为空；时间每 30 秒刷新。
 struct ReaderFooterLeft: View {
     @State private var level: Float = -1
     @State private var charging = false
 
     var body: some View {
-        HStack(spacing: 5) {
-            BatteryPercentView(level: level)
+        HStack(spacing: 4) {
+            BatteryIconView(level: level)
             if charging {
-                Image(systemName: "bolt.fill").font(.system(size: 8))
+                Image(systemName: "bolt.fill").font(.system(size: 7))
             }
             TimelineView(.periodic(from: Date(), by: 30)) { context in
                 Text(Self.timeFormatter.string(from: context.date))
             }
         }
-        .font(.caption2).monospacedDigit()
+        .font(.system(size: 10)).monospacedDigit()
         .accessibilityElement(children: .combine)
         .accessibilityLabel("电量 \(level >= 0 ? "\(Int((level * 100).rounded()))%" : "未知")")
         .onAppear {
@@ -1454,34 +1454,31 @@ struct ReaderFooterLeft: View {
     private func refresh() {
         let device = UIDevice.current
         charging = device.batteryState == .charging || device.batteryState == .full
-        // 模拟器返回 -1：保持未知，显示 "—"
+        // 模拟器返回 -1：保持未知，填充为空
         level = device.batteryLevel
     }
 }
 
 
-/// 电池图标，电量百分比数字内嵌在电池框内（填充条按电量比例，数字居中压在填充上）。
-private struct BatteryPercentView: View {
+/// 小电池图标：无数字，填充条按电量比例，右侧带正极小头（1.5.16 按确认效果图）。
+private struct BatteryIconView: View {
     let level: Float // 0~1，-1 未知
 
     var body: some View {
         HStack(spacing: 1) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 4)
+            ZStack(alignment: .leading) {
+                RoundedRectangle(cornerRadius: 2)
                     .stroke(lineWidth: 1)
                 GeometryReader { geo in
-                    RoundedRectangle(cornerRadius: 3)
-                        .opacity(0.45)
+                    RoundedRectangle(cornerRadius: 1)
                         .frame(width: max(0, (geo.size.width - 2) * CGFloat(min(1, max(0, level)))))
                         .padding(1)
                 }
-                Text(level >= 0 ? "\(Int((level * 100).rounded()))%" : "—")
-                    .font(.system(size: 9, weight: .semibold)).monospacedDigit()
             }
-            .frame(width: 38, height: 14)
-            // 电池正极小凸起
-            RoundedRectangle(cornerRadius: 1)
-                .frame(width: 2, height: 6)
+            .frame(width: 18, height: 9)
+            // 电池正极小头
+            RoundedRectangle(cornerRadius: 0.5)
+                .frame(width: 2, height: 4)
                 .opacity(0.7)
         }
     }
