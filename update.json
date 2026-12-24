@@ -1,0 +1,10 @@
+{
+  "id": "banye",
+  "name": "阅读",
+  "version": "1.5.6",
+  "apiVersion": 1,
+  "downloadURL": "https://github.com/dlyuanfen/yuedu/releases/download/v1.5.6/banye.gnoixplugin",
+  "sha256": "28720aa2a418744f3dabeaf151192f9ec9f340c46fe4098b25a3698ce268e9c2",
+  "size": 4542472,
+  "changelog": "分页行高对齐正文铺满、页脚内缩；新增内部更新通道。"
+}
