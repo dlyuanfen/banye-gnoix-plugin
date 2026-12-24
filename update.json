@@ -1,10 +1,10 @@
 {
   "id": "banye",
   "name": "阅读",
-  "version": "1.5.26",
+  "version": "1.6.4",
   "apiVersion": 1,
-  "downloadURL": "https://github.com/dlyuanfen/yuedu/releases/download/v1.5.26/banye.gnoixplugin",
-  "sha256": "6256c616a740d37b9e93db97990d47b7483c4471169b99cad237e1332e2c0e94",
-  "size": 4581939,
-  "changelog": "左上角章节固定不闪、完整显示并上移几毫米；目录加载失败可点进书籍提示换源、自己选源。"
+  "downloadURL": "https://github.com/dlyuanfen/yuedu/releases/download/v1.6.4/banye.gnoixplugin",
+  "sha256": "27f41e85dded9fc254412e05e28ddcfb7e507f719d5fe048cd4d3f86ac53296c",
+  "size": 4879343,
+  "changelog": "设置半窗与更多设置、底栏五键夜间、听书半屏跟随翻页、章节随页不闪烁、GitHub备份合并/还原/自动备份、书架一排3本、百度自定义Key、自定义背景、更新红点、自动滚屏小窗（滚屏待下版修复）。"
 }
