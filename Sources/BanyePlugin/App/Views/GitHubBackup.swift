@@ -62,6 +62,10 @@ final class GitHubBackupManager: ObservableObject {
         static let lastBackupAt = "githubBackup.lastAt"
         static let autoBackup = "githubBackup.auto"
         static let autoIntervalHours = "githubBackup.intervalHours"
+        static let pendingDeviceCode = "githubBackup.pendingDeviceCode"
+        static let pendingUserCode = "githubBackup.pendingUserCode"
+        static let pendingVerificationURI = "githubBackup.pendingVerificationURI"
+        static let pendingExpiresAt = "githubBackup.pendingExpiresAt"
     }
 
     private static let clientID = "Ov23liteqFnWK9kZfn4O"
@@ -72,6 +76,8 @@ final class GitHubBackupManager: ObservableObject {
     /// 内存中的 token；持久化只走 Keychain，任何情况下不输出到日志。
     private var token: String?
     private var loginTask: Task<Void, Never>?
+    /// 只有用户点「取消登录」/退出才算取消；切后台时系统取消网络请求不算（1.6.4）
+    private var loginCancelledByUser = false
     private var restoreLoginTask: Task<Void, Never>?
     private var autoCheckTask: Task<Void, Never>?
     /// 上次自动备份尝试时间：失败时避免每分钟重复上传，至少间隔 15 分钟再试。
@@ -84,6 +90,8 @@ final class GitHubBackupManager: ObservableObject {
         let savedInterval = defaults.integer(forKey: Keys.autoIntervalHours)
         autoIntervalHours = Self.autoIntervalOptions.contains(savedInterval) ? savedInterval : 1
 
+        // 上次登录切到浏览器后应用被回收：验证码未过期就自动恢复轮询（1.6.4）
+        if token == nil { resumePendingLoginIfNeeded() }
         // 启动恢复登录态：Keychain 有 token 就先视为已登录，再异步向 /user 校验用户名。
         if let saved = Self.loadTokenFromKeychain() {
             token = saved
@@ -107,16 +115,48 @@ final class GitHubBackupManager: ObservableObject {
             statusMessage = username.map { "已登录 GitHub：\($0)" } ?? "已登录 GitHub"
             return
         }
+        loginCancelledByUser = false
         loginTask = Task { await self.performLogin() }
     }
 
     /// 取消进行中的设备码登录轮询。
     func cancelLogin() {
+        loginCancelledByUser = true
+        Self.clearPendingLogin()
         loginTask?.cancel()
+    }
+
+    /// 恢复未完成的设备码登录轮询（切浏览器授权回来/应用被回收后，1.6.4）。
+    private func resumePendingLoginIfNeeded() {
+        guard loginTask == nil, Self.loadTokenFromKeychain() == nil else { return }
+        let defaults = UserDefaults.standard
+        guard let deviceCode = defaults.string(forKey: Keys.pendingDeviceCode),
+              let userCode = defaults.string(forKey: Keys.pendingUserCode),
+              let uri = defaults.string(forKey: Keys.pendingVerificationURI),
+              let expiresAt = defaults.object(forKey: Keys.pendingExpiresAt) as? Date,
+              expiresAt > Date() else {
+            Self.clearPendingLogin()
+            return
+        }
+        loginCancelledByUser = false
+        loginTask = Task {
+            await self.pollForToken(deviceCode: deviceCode, userCode: userCode,
+                                    verificationURI: uri, deadline: expiresAt, interval: 5)
+        }
+    }
+
+    private static func clearPendingLogin() {
+        let defaults = UserDefaults.standard
+        for key in [Keys.pendingDeviceCode, Keys.pendingUserCode,
+                    Keys.pendingVerificationURI, Keys.pendingExpiresAt] {
+            defaults.removeObject(forKey: key)
+        }
     }
 
     /// 退出登录：删除 Keychain 中的 token。备份时间与自动备份设置保留。
     func logout() {
+        loginCancelledByUser = true
+        Self.clearPendingLogin()
         loginTask?.cancel()
         token = nil
         Self.deleteTokenFromKeychain()
@@ -144,14 +184,50 @@ final class GitHubBackupManager: ObservableObject {
             let device = try decode(DeviceCodeResponse.self,
                                     from: try requireSuccess((data, status), action: "申请登录验证码"),
                                     action: "申请登录验证码")
-            pendingUserCode = device.userCode
-            pendingVerificationURL = URL(string: device.verificationURI)
-            statusMessage = "请在浏览器打开 GitHub 验证页面，输入验证码：\(device.userCode)"
-
             let deadline = Date().addingTimeInterval(TimeInterval(max(device.expiresIn, 60)))
-            var interval = max(device.interval, 1)
+            // 保存待授权状态：切到浏览器后即使应用被回收，回来也能恢复轮询（1.6.4）
+            let defaults = UserDefaults.standard
+            defaults.set(device.deviceCode, forKey: Keys.pendingDeviceCode)
+            defaults.set(device.userCode, forKey: Keys.pendingUserCode)
+            defaults.set(device.verificationURI, forKey: Keys.pendingVerificationURI)
+            defaults.set(deadline, forKey: Keys.pendingExpiresAt)
+            await pollForToken(deviceCode: device.deviceCode, userCode: device.userCode,
+                               verificationURI: device.verificationURI,
+                               deadline: deadline, interval: max(device.interval, 1),
+                               alreadyBusy: true)
+        } catch {
+            if loginCancelledByUser {
+                statusMessage = "已取消 GitHub 登录"
+            } else {
+                statusMessage = Self.chineseMessage(for: error, fallback: "GitHub 登录失败")
+            }
+        }
+    }
+
+    /// 轮询等待用户在浏览器授权。切后台时系统会取消网络请求/睡眠，
+    /// 那不是用户取消，到期前持续重试；只有点「取消登录」才停（1.6.4）。
+    private func pollForToken(deviceCode: String, userCode: String,
+                              verificationURI: String, deadline: Date,
+                              interval startInterval: Int, alreadyBusy: Bool = false) async {
+        if !alreadyBusy {
+            isBusy = true
+            defer {
+                isBusy = false
+                pendingUserCode = nil
+                pendingVerificationURL = nil
+                loginTask = nil
+            }
+        }
+        pendingUserCode = userCode
+        pendingVerificationURL = URL(string: verificationURI)
+        statusMessage = "请在浏览器打开 GitHub 验证页面，输入验证码：\(userCode)（切换应用不会打断登录）"
+        var interval = startInterval
+        do {
             while Date() < deadline {
-                try await Task.sleep(nanoseconds: UInt64(interval) * 1_000_000_000)
+                if loginCancelledByUser { throw CancellationError() }
+                // 睡眠被系统中断（进后台）不算取消，醒来继续
+                try? await Task.sleep(nanoseconds: UInt64(interval) * 1_000_000_000)
+                if loginCancelledByUser { throw CancellationError() }
                 // 切到浏览器授权时应用进后台，网络请求可能失败/被中断；
                 // 单次失败不终止登录，到期前继续轮询（1.6.2）
                 let tokenData: Data
@@ -161,12 +237,12 @@ final class GitHubBackupManager: ObservableObject {
                     "https://github.com/login/oauth/access_token",
                     params: [
                         "client_id": Self.clientID,
-                        "device_code": device.deviceCode,
+                        "device_code": deviceCode,
                         "grant_type": "urn:ietf:params:oauth:grant-type:device_code",
                     ]
                     )
                 } catch {
-                    if Self.isCancellation(error) { throw CancellationError() }
+                    if loginCancelledByUser { throw CancellationError() }
                     statusMessage = "等待授权…（切换应用不会打断登录）"
                     continue
                 }
@@ -176,6 +252,7 @@ final class GitHubBackupManager: ObservableObject {
                 }
                 let result = try decode(TokenResponse.self, from: tokenData, action: "GitHub 登录")
                 if let accessToken = result.accessToken, !accessToken.isEmpty {
+                    Self.clearPendingLogin()
                     token = accessToken
                     isLoggedIn = true
                     var saveWarning = ""
@@ -200,9 +277,11 @@ final class GitHubBackupManager: ObservableObject {
                     interval = max(result.interval ?? (interval + 5), interval + 5)
                     continue
                 case "expired_token":
+                    Self.clearPendingLogin()
                     statusMessage = "验证码已过期，请重新登录"
                     return
                 case "access_denied":
+                    Self.clearPendingLogin()
                     statusMessage = "已取消 GitHub 授权，登录未完成"
                     return
                 default:
@@ -211,9 +290,10 @@ final class GitHubBackupManager: ObservableObject {
                     return
                 }
             }
+            Self.clearPendingLogin()
             statusMessage = "验证码已过期，请重新登录"
         } catch {
-            if Self.isCancellation(error) {
+            if loginCancelledByUser {
                 statusMessage = "已取消 GitHub 登录"
             } else {
                 statusMessage = Self.chineseMessage(for: error, fallback: "GitHub 登录失败")
@@ -264,8 +344,16 @@ final class GitHubBackupManager: ObservableObject {
         do {
             let user = try await ensureUsername()
             try await ensureBackupRepo(username: user)
+            // 合并不是覆盖：先下载 GitHub 上旧备份，与本机新备份合并
+            // （书源/书籍/目录/书签取并集），只补新增，避免旧东西被弄没（1.6.4）
+            var uploadData = backupData
+            statusMessage = "正在检查 GitHub 上已有备份并合并…"
+            if let oldData = try await downloadExistingBackup(username: user),
+               let merged = BackupManager.mergeBackup(newData: backupData, oldData: oldData) {
+                uploadData = merged
+            }
             statusMessage = "正在上传备份到 GitHub 私有仓库 \(Self.backupRepoName)…"
-            try await uploadBackup(backupData, username: user)
+            try await uploadBackup(uploadData, username: user)
             let now = Date()
             lastBackupAt = now
             statusMessage = "备份成功：\(Self.timestampText(now))（私有仓库 \(Self.backupRepoName)）"
@@ -371,6 +459,15 @@ final class GitHubBackupManager: ObservableObject {
             ])
             _ = try requireSuccess(createResult, action: "创建备份分支")
         }
+    }
+
+    /// 下载已有 backup.json（没有返回 nil），供合并备份用。
+    private func downloadExistingBackup(username: String) async throws -> Data? {
+        let path = "/repos/\(Self.pathComponent(username))/\(Self.backupRepoName)/contents/backup.json"
+        let (data, status) = try await api(path, accept: "application/vnd.github.raw+json")
+        if status == 404 { return nil }
+        _ = try requireSuccess((data, status), action: "下载已有备份")
+        return data.isEmpty ? nil : data
     }
 
     // MARK: - 还原

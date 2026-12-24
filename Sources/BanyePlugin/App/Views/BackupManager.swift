@@ -111,6 +111,57 @@ enum BackupManager {
         return try? encoder.encode(backup)
     }
 
+    /// 合并备份（1.6.4）：新备份与 GitHub 旧备份取并集，只补新增不覆盖丢失。
+    /// 书源按地址、书籍按书址合并（同书保留阅读进度更靠前的），
+    /// 目录取更长的，书签去重合并，设置新值优先但旧独有键保留，背景图新优先。
+    static func mergeBackup(newData: Data, oldData: Data) -> Data? {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        guard var merged = try? decoder.decode(ReaderBackup.self, from: newData),
+              let old = try? decoder.decode(ReaderBackup.self, from: oldData) else { return nil }
+        for (key, value) in old.defaults where merged.defaults[key] == nil {
+            merged.defaults[key] = value
+        }
+        var sourceByUrl: [String: BookSource] = [:]
+        for source in old.sources { sourceByUrl[source.bookSourceUrl] = source }
+        for source in merged.sources { sourceByUrl[source.bookSourceUrl] = source }
+        merged.sources = Array(sourceByUrl.values)
+        var bookByUrl: [String: ShelfBook] = [:]
+        for entry in old.books { bookByUrl[entry.book.bookUrl] = entry }
+        for entry in merged.books {
+            if let existing = bookByUrl[entry.book.bookUrl] {
+                let oldProgress = (existing.book.durChapterIndex, existing.book.durChapterPos)
+                let newProgress = (entry.book.durChapterIndex, entry.book.durChapterPos)
+                bookByUrl[entry.book.bookUrl] = newProgress >= oldProgress ? entry : existing
+            } else {
+                bookByUrl[entry.book.bookUrl] = entry
+            }
+        }
+        merged.books = Array(bookByUrl.values)
+        for (url, chapters) in old.chapters {
+            if let current = merged.chapters[url] {
+                if chapters.count > current.count { merged.chapters[url] = chapters }
+            } else {
+                merged.chapters[url] = chapters
+            }
+        }
+        for (url, marks) in old.bookmarks {
+            var seen = Set((merged.bookmarks[url] ?? []).map(\.id))
+            var combined = merged.bookmarks[url] ?? []
+            for mark in marks where !seen.contains(mark.id) {
+                combined.append(mark)
+                seen.insert(mark.id)
+            }
+            merged.bookmarks[url] = combined
+        }
+        if merged.backgroundImage == nil { merged.backgroundImage = old.backgroundImage }
+        merged.exportedAt = Date()
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .withoutEscapingSlashes]
+        encoder.dateEncodingStrategy = .iso8601
+        return try? encoder.encode(merged)
+    }
+
     /// 一键还原（重置本机）：清掉本机全部设置、书源、书籍、进度、目录、
     /// 书签、缓存、背景图、阅读统计与听书设置。只动手机端，
     /// 不删除 GitHub 备份，也不退出 GitHub 登录，之后可从 GitHub 还原（1.6.2）。

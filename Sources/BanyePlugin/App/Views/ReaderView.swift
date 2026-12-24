@@ -377,7 +377,7 @@ struct ReaderView: View {
             }
         }
         .onChange(of: reader.pagination.map(ObjectIdentifier.init)) { _, _ in resetDrag() }
-        .sheet(isPresented: $showSettings) { settingsSheet.presentationDetents([.height(showCustomFontSize ? 480 : 375), .large]).presentationDragIndicator(.visible) }
+        .sheet(isPresented: $showSettings) { settingsSheet.presentationDetents([.height(showCustomFontSize ? 385 : 300), .large]).presentationDragIndicator(.visible) }
         .fullScreenCover(isPresented: $showBookDetail) {
             BookDetailView(book: book)
                 .environmentObject(BookSourceRepository.shared)
@@ -1201,7 +1201,7 @@ struct ReaderView: View {
 
     private var settingsSheet: some View {
         NavigationStack {
-            VStack(spacing: 14) {
+            VStack(spacing: 10) {
                 // 排版预设：自定义/紧凑型/中号型
                 HStack(spacing: 10) {
                     presetButton("自定义", "custom")
@@ -1296,11 +1296,11 @@ struct ReaderView: View {
                     Image(systemName: "sun.max").foregroundStyle(.secondary)
                 }
             }
-            .padding(.horizontal, 16)
-            .padding(.top, 18)
-            .padding(.bottom, 16)
-            .navigationTitle("阅读设置")
-            .navigationBarTitleDisplayMode(.inline)
+            .padding(.horizontal, 12)
+            .padding(.top, 6)
+            .padding(.bottom, 8)
+            // 1.6.4 去掉「阅读设置」标题，面板上下缩紧贴近选项，不留大片空白
+            .navigationBarHidden(true)
             .onChange(of: backgroundPickerItem) { _, item in
                 guard let item else { return }
                 Task { @MainActor in
