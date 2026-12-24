@@ -78,7 +78,7 @@ private struct ReaderPageSheet: View, Equatable {
                 .padding(.horizontal, margin + 12)
             }
         }
-        .padding(.top, 6)
+        .padding(.top, 2)
         .padding(.bottom, 0)
         .frame(width: screenWidth, height: screenHeight, alignment: .top)
         .background {
@@ -178,19 +178,19 @@ struct ReaderView: View {
             let margin = min(44, max(10, pageMargin))
             let layout = PageLayout(
                 width: max(1, geometry.size.width - margin * 2),
-                height: max(1, geometry.size.height - 22),
+                height: max(1, geometry.size.height - 18), // 1.5.11 页眉去掉：顶2+正文+间距2+页脚14=满屏，分页同步
                 fontSize: min(30, max(14, fontSize)), lineSpacing: min(20, max(2, lineSpacing)),
                 fontName: fontName
             )
             ZStack {
                 ReaderBackgroundView(fallback: theme.background)
                 if scrollMode {
-                    VStack(spacing: 12) {
+                    VStack(spacing: 6) {
                         scrollReader(layout: layout)
-                            .frame(width: layout.width, height: layout.height)
+                            .frame(width: layout.width, height: max(1, geometry.size.height - 28))
                         if !immersive { pageFooter(pageText: "已读 \(Int(scrollProgress * 100))%", margin: 0) }
                     }
-                    .padding(.horizontal, margin).padding(.top, 12).padding(.bottom, 4)
+                    .padding(.horizontal, margin).padding(.top, 2).padding(.bottom, 4)
                 } else {
                     // 整页翻：页眉/正文/页脚是一整张全屏页一起滑动，无框架感
                     page(layout: layout, screenWidth: geometry.size.width,
@@ -339,7 +339,7 @@ struct ReaderView: View {
                     .padding(.top, 8)
                 }
             }
-            .padding(.vertical, 12)
+            .padding(.top, 2).padding(.bottom, 12)
             .background(GeometryReader { geo in
                 Color.clear.preference(
                     key: ScrollMetricsKey.self,
