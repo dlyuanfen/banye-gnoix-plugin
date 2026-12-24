@@ -4,4 +4,4 @@
 
 许可证：GPL-3.0（见 Resources/Licenses），改版同协议开源。
 
-构建：GitHub Actions（macos-15）自动构建，产物 artifact `banye-gnoixplugin` 与 `yuedu-ipa`（1.5.3，无条件移除正文图片渲染）。
+构建：GitHub Actions（macos-15）自动构建，产物 artifact `banye-gnoixplugin` 与 `yuedu-ipa`（1.5.4，无条件移除正文图片渲染）。

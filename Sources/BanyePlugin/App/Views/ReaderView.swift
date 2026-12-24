@@ -70,7 +70,6 @@ struct ReaderView: View {
     @State private var bookmarkList: [Bookmark] = []
 
     @StateObject private var reader: ReadingSession
-    @StateObject private var imageStore = ImageStore()
     @State private var showControls = false
     @State private var showSettings = false
     @State private var showBookDetail = false
@@ -359,11 +358,13 @@ struct ReaderView: View {
         if pages.text.isEmpty {
             Text("本章暂无正文（源站返回占位图），请换源").foregroundStyle(theme.text.opacity(0.6))
         } else {
-            TextPageView(
-                pagination: pages, page: page, color: theme.text, background: theme.background,
-                imageProvider: { [weak imageStore] url in imageStore?.image(for: url) },
-                imageVersion: imageStore.loadedCount
-            )
+            // 1.5.4：纯 SwiftUI 文本渲染，不用 CoreText 画布/位图缓存，正文绝不画图片
+            Text(pages.text(at: page))
+                .font(Font(PageLayout.font(name: fontName, size: fontSize)))
+                .lineSpacing(lineSpacing)
+                .foregroundStyle(theme.text)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .clipped()
         }
     }
 
@@ -380,7 +381,7 @@ struct ReaderView: View {
 
     private func pageFooter(pageText: String, margin: Double) -> some View {
         HStack {
-            Text("\(currentIndex + 1) / \(chapters.count) · v1.5.3")
+            Text("\(currentIndex + 1) / \(chapters.count) · v1.5.4")
             Spacer()
             Text(pageText)
             ReaderBattery()
@@ -425,7 +426,6 @@ struct ReaderView: View {
                 .frame(width: screenWidth, height: screenHeight)
                 .clipped()
                 // 整页预渲染为一张位图，动画只平移图层，120Hz 不掉帧
-                .drawingGroup(opaque: true)
                 .overlay(alignment: .leading) {
                     // 覆盖/仿真时盖入页左缘一条细线代替阴影（阴影是离屏渲染，掉帧）
                     if shadowOpacity(relative: relative, offset: offset) != .clear {
@@ -1174,61 +1174,8 @@ struct ReaderView: View {
     /// - 图片 src 以章节 URL 为基准绝对化
     /// - 锚点 offset 是替换后文本的 UTF-16 偏移，与分页器的字符偏移一致
     private nonisolated static func parseImages(_ raw: String, baseURL: String) -> (text: String, anchors: [ImageAnchor]) {
-        // 先用 TextFormatter 绝对化 src（保留 img 标签）
-        let absolutized = TextFormatter.formatKeepImg(raw, redirectUrl: baseURL)
-        guard let regex = try? NSRegularExpression(
-            pattern: "<img[^>]*>",
-            options: [.caseInsensitive]
-        ) else { return (raw, []) }
-
-        let ns = absolutized as NSString
-        let matches = regex.matches(in: absolutized, range: NSRange(location: 0, length: ns.length))
-        guard !matches.isEmpty else { return (absolutized, []) }
-
-        var result = ""
-        var anchors: [ImageAnchor] = []
-        var cursor = 0
-        let placeholder = "\u{FFFC}" as NSString
-        for match in matches {
-            // 匹配之前的文本
-            let before = ns.substring(with: NSRange(location: cursor, length: match.range.location - cursor))
-            result += before
-            // 提取 src
-            let tag = ns.substring(with: match.range)
-            let srcRange = (tag as NSString).range(
-                of: #"src\s*=\s*"([^"]*)""#,
-                options: .regularExpression
-            )
-            var url = ""
-            if srcRange.location != NSNotFound {
-                let src = (tag as NSString).substring(with: srcRange)
-                url = src.replacingOccurrences(
-                    of: #"^src\s*=\s*"|"$"#, with: "", options: .regularExpression
-                )
-            }
-            // 过滤防盗链/占位图：不留占位符，避免整页黄色禁止图
-            let lower = url.lowercased()
-            let junk = ["placeholder","noimage","no-image","nopic","no-pic","forbidden","403","loading","blank","spacer","pixel","defaultcover","default-cover","errorpic","notfound","not-found","anti","盗链","禁止"]
-            if url.isEmpty || junk.contains(where: { lower.contains($0) }) {
-                cursor = match.range.location + match.range.length
-                continue
-            }
-            let offset = (result as NSString).length
-            result += placeholder as String
-            anchors.append(ImageAnchor(offset: offset, url: url))
-            cursor = match.range.location + match.range.length
-        }
-        result += ns.substring(from: cursor)
-        // 正文有文字（≥20字）时丢弃全部图片，文本章一律不渲染图片：防盗链占位图 URL 看不出特征，
-        // 会整页盖住文字（听书有声音、页面只有黄图）。纯图片章（文字很少）才保留图片。
-        let textOnly = result.replacingOccurrences(of: "\u{FFFC}", with: "")
-        let meaningful = textOnly.unicodeScalars.filter {
-            !CharacterSet.whitespacesAndNewlines.contains($0)
-        }.count
-        if meaningful >= 0 { // 1.5.2 无条件丢弃全部正文图片
-            return (textOnly, [])
-        }
-        return (result, anchors)
+        // 1.5.4：正文图片全部剥掉，只留纯文本，永不生成图片锚点
+        (TextFormatter.format(raw), [])
     }
 
     /// 滚动模式：按图片锚点把正文切成文本/图片块。
@@ -1292,7 +1239,6 @@ struct ReaderView: View {
                 return (text: text, anchors: images.anchors)
             }.value
             reader.setImageAnchors(parsed.anchors, forChapter: index)
-            imageStore.load(urls: parsed.anchors.map(\.url), referer: base)
             return parsed.text
         }, onProgress: { [progressThrottle] index, position in
             // 翻页路径节流：进度写盘+书架重绘每页都做是卡顿来源，

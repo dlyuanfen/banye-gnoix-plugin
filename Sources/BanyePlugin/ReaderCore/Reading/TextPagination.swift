@@ -66,18 +66,9 @@ public final class TextPagination: @unchecked Sendable {
               layout.fontSize > 0, layout.lineSpacing >= 0 else {
             throw LayoutError.insufficientSpace
         }
-        // 防御层：文本章一律不渲染图片（防盗链占位图叠满整页），
-        // 即使上层锚点残留也不画；占位符一并去掉。
-        let meaningful = text.unicodeScalars.filter {
-            !CharacterSet.whitespacesAndNewlines.contains($0) && $0 != "\u{FFFC}"
-        }.count
-        if meaningful >= 20 {
-            self.text = text.replacingOccurrences(of: "\u{FFFC}", with: "")
-            self.images = []
-        } else {
-            self.text = text
-            self.images = images
-        }
+        // 1.5.4：无条件不渲染正文图片，占位符一律去掉
+        self.text = text.replacingOccurrences(of: "\u{FFFC}", with: "")
+        self.images = []
         self.layout = layout
         let paragraph = NSMutableParagraphStyle()
         paragraph.lineSpacing = layout.lineSpacing
