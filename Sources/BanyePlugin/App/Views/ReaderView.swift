@@ -439,7 +439,7 @@ struct ReaderView: View {
 
     private func pageFooter(pageText: String, margin: Double) -> some View {
         HStack {
-            Text("\(currentIndex + 1) / \(chapters.count) · v1.5.7")
+            Text("\(currentIndex + 1) / \(chapters.count) · v1.5.8")
             Spacer()
             Text(pageText)
             ReaderBattery()
@@ -472,7 +472,7 @@ struct ReaderView: View {
             ForEach(-1...1, id: \.self) { relative in
                 ReaderPageSheet(
                     title: chapters[safe: currentIndex]?.title ?? "正文",
-                    footerLeft: "\(currentIndex + 1) / \(chapters.count) · v1.5.7",
+                    footerLeft: "\(currentIndex + 1) / \(chapters.count) · v1.5.8",
                     pageText: "\(min(max(pageNumber + relative + 1, 1), pages.ranges.count)) / \(pages.ranges.count) 页",
                     bodyText: pages.ranges.indices.contains(pageNumber + relative)
                         ? (pages.text.isEmpty ? "本章暂无正文（源站返回占位图），请换源" : pages.text(at: pageNumber + relative))
@@ -1109,8 +1109,26 @@ struct ReaderView: View {
 
     /// 长按原地选字：就在当前页上选中（不弹新页），菜单含「过滤」。
     private func selectTextOverlay(margin: Double) -> some View {
-        ZStack(alignment: .top) {
-            theme.background.ignoresSafeArea()
+        // 1.5.8：VStack 固定布局。旧版 ZStack 里 UITextView 按内容固有宽度撑出
+        // 屏幕，正文重排错位、右侧被裁，「关闭」按钮被挤到屏外无从取消。
+        VStack(spacing: 0) {
+            HStack(spacing: DS.Spacing.lg) {
+                Text("长按选中文字，菜单里点「过滤」")
+                    .font(.caption).foregroundStyle(theme.text.opacity(0.6))
+                    .lineLimit(1)
+                Spacer(minLength: 8)
+                Button("复制本页") {
+                    UIPasteboard.general.string = copyText
+                    reader.message = "已复制本页正文"
+                }
+                .font(.subheadline)
+                Button("取消") { showCopyActions = false }
+                    .font(.subheadline.weight(.semibold))
+            }
+            .foregroundStyle(theme.text)
+            .padding(.horizontal, DS.Spacing.lg)
+            .padding(.top, 54)
+            .padding(.bottom, DS.Spacing.md)
             SelectableTextView(
                 text: copyText,
                 fontName: fontName,
@@ -1119,26 +1137,19 @@ struct ReaderView: View {
                 textColor: theme.text,
                 background: theme.background,
                 onFilter: { selected in addFilterWords(selected) },
-                scrollEnabled: false,
-                inset: UIEdgeInsets(top: 64, left: margin, bottom: 40, right: margin)
+                scrollEnabled: true,
+                inset: UIEdgeInsets(top: 4, left: margin, bottom: 16, right: margin)
             )
-            HStack(spacing: DS.Spacing.lg) {
-                Text("长按选中文字，菜单里点「过滤」")
-                    .font(.caption).foregroundStyle(theme.text.opacity(0.6))
-                Spacer()
-                Button("复制本页") {
-                    UIPasteboard.general.string = copyText
-                    reader.message = "已复制本页正文"
-                }
-                .font(.subheadline)
-                Button("关闭") { showCopyActions = false }
-                    .font(.subheadline.weight(.semibold))
-            }
-            .foregroundStyle(theme.text)
-            .padding(.horizontal, DS.Spacing.lg)
-            .padding(.vertical, DS.Spacing.md)
-            .background(theme.background)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .clipped()
+            Button("取消选择，返回阅读") { showCopyActions = false }
+                .font(.subheadline.weight(.semibold))
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 14)
+                .background(theme.background)
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(theme.background.ignoresSafeArea())
         .ignoresSafeArea()
     }
 

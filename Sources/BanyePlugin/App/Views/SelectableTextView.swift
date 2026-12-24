@@ -27,7 +27,17 @@ struct SelectableTextView: UIViewRepresentable {
         view.textContainerInset = inset
         view.textContainer.lineFragmentPadding = 0
         view.delegate = context.coordinator
+        // 1.5.8：不按内容固有尺寸撑宽，严格服从 SwiftUI 给的宽度，
+        // 否则正文重排错位、右侧被裁出屏幕。
+        view.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        view.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        view.textContainer.widthTracksTextView = true
+        view.textContainer.lineBreakMode = .byCharWrapping
         return view
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView: UITextView, context: Context) -> CGSize? {
+        CGSize(width: proposal.width ?? 0, height: proposal.height ?? 0)
     }
 
     func updateUIView(_ view: UITextView, context: Context) {
@@ -35,6 +45,7 @@ struct SelectableTextView: UIViewRepresentable {
         view.backgroundColor = UIColor(background)
         let style = NSMutableParagraphStyle()
         style.lineSpacing = lineSpacing
+        style.lineBreakMode = .byCharWrapping
         let attributed = NSAttributedString(string: text, attributes: [
             .font: UIFont(name: fontName, size: fontSize)
                 ?? UIFont.systemFont(ofSize: fontSize),
