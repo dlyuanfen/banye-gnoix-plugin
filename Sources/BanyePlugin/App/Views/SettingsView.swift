@@ -1,4 +1,5 @@
 import SwiftUI
+import PhotosUI
 import UniformTypeIdentifiers
 
 /// 设置页：聚合缓存管理、阅读默认排版、启动行为与关于信息。
@@ -27,6 +28,8 @@ struct SettingsView: View {
     @State private var showImporter = false
     @State private var pendingImport: Data?
     @State private var showImportConfirm = false
+    @ObservedObject private var backgroundStore = ReaderBackgroundStore.shared
+    @State private var backgroundPickerItem: PhotosPickerItem?
 
     private var theme: ReadTheme { ReadTheme.theme(for: themeId) }
 
@@ -45,6 +48,18 @@ struct SettingsView: View {
             .navigationTitle("设置")
             .navigationBarTitleDisplayMode(.inline)
             .task { await recalcCache() }
+            .onChange(of: backgroundPickerItem) { _, item in
+                guard let item else { return }
+                Task { @MainActor in
+                    if let data = try? await item.loadTransferable(type: Data.self),
+                       backgroundStore.save(data) {
+                        toast = "已设置阅读背景"
+                    } else {
+                        toast = "背景图片读取失败"
+                    }
+                    backgroundPickerItem = nil
+                }
+            }
             .toast($toast)
             .fileExporter(isPresented: $showExporter, document: exportDocument,
                           contentType: .json, defaultFilename: "阅读备份.json") { result in
@@ -99,6 +114,30 @@ struct SettingsView: View {
             stepperRow(title: "字号", value: $fontSize, range: 14...30, step: 1)
             stepperRow(title: "行距", value: $lineSpacing, range: 2...20, step: 1)
             stepperRow(title: "边距", value: $pageMargin, range: 10...44, step: 2)
+            HStack {
+                Text("自定义背景")
+                Spacer()
+                if let image = backgroundStore.image {
+                    Image(uiImage: image)
+                        .resizable().scaledToFill()
+                        .frame(width: 36, height: 36)
+                        .clipShape(RoundedRectangle(cornerRadius: 6))
+                } else {
+                    Text("未设置").foregroundStyle(.secondary)
+                }
+            }
+            PhotosPicker(selection: $backgroundPickerItem, matching: .images) {
+                Label(backgroundStore.hasImage ? "更换背景图片" : "选择背景图片",
+                      systemImage: "photo")
+            }
+            if backgroundStore.hasImage {
+                Button(role: .destructive) {
+                    backgroundStore.clear()
+                    toast = "已清除背景图片"
+                } label: {
+                    Label("清除背景图片", systemImage: "trash")
+                }
+            }
             Toggle("阅读时屏幕常亮", isOn: $keepScreenOn)
         }
     }

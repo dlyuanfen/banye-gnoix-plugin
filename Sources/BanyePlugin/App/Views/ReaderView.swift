@@ -1,4 +1,5 @@
 import SwiftUI
+import PhotosUI
 
 /// 阅读器主题
 struct ReadTheme: Identifiable, Hashable {
@@ -53,6 +54,7 @@ private struct ReaderPageSheet: View, Equatable {
     let fontSize: Double
     let lineSpacing: Double
     let immersive: Bool
+    let backgroundRevision: Int
 
     var body: some View {
         VStack(spacing: 2) {
@@ -88,7 +90,16 @@ private struct ReaderPageSheet: View, Equatable {
         .padding(.top, 6)
         .padding(.bottom, 0)
         .frame(width: screenWidth, height: screenHeight, alignment: .top)
-        .background(background)
+        .background {
+            ZStack {
+                background
+                if let image = ReaderBackgroundStore.shared.image {
+                    Image(uiImage: image).resizable().scaledToFill()
+                }
+            }
+            .frame(width: screenWidth, height: screenHeight)
+            .clipped()
+        }
         .clipped()
     }
 }
@@ -124,6 +135,8 @@ struct ReaderView: View {
     @AppStorage("reader.immersive") private var immersive = false
     @ObservedObject private var chrome = BanyeChromeState.shared
     @ObservedObject private var tts = BanyeTTS.shared
+    @ObservedObject private var backgroundStore = ReaderBackgroundStore.shared
+    @State private var backgroundPickerItem: PhotosPickerItem?
     @State private var showBookmarks = false
     @State private var bookmarkList: [Bookmark] = []
 
@@ -179,7 +192,7 @@ struct ReaderView: View {
                 fontName: fontName
             )
             ZStack {
-                theme.background.ignoresSafeArea()
+                ReaderBackgroundView(fallback: theme.background)
                 if scrollMode {
                     VStack(spacing: 12) {
                         if !immersive { pageHeader(margin: 0) }
@@ -481,7 +494,7 @@ struct ReaderView: View {
                     screenWidth: screenWidth, screenHeight: screenHeight,
                     background: theme.background, textColor: theme.text,
                     fontName: fontName, fontSize: fontSize, lineSpacing: lineSpacing,
-                    immersive: immersive)
+                    immersive: immersive, backgroundRevision: backgroundStore.revision)
                 .equatable()
                 .overlay(alignment: .leading) {
                     if shadowOpacity(relative: relative, offset: offset) != .clear {
@@ -933,6 +946,24 @@ struct ReaderView: View {
                     }
                 }
 
+                Section {
+                    PhotosPicker(selection: $backgroundPickerItem, matching: .images) {
+                        Label(backgroundStore.hasImage ? "更换背景图片" : "选择背景图片",
+                              systemImage: "photo")
+                    }
+                    if backgroundStore.hasImage {
+                        Button(role: .destructive) {
+                            backgroundStore.clear()
+                        } label: {
+                            Label("清除背景图片", systemImage: "trash")
+                        }
+                    }
+                } header: {
+                    Text("自定义背景")
+                } footer: {
+                    Text("从相册选一张图当阅读背景，全屏铺满；清除后恢复主题色。")
+                }
+
                 Section("翻页方式") {
                     Picker("翻页方式", selection: $pageTurnMode) {
                         Text("滚动").tag("scroll")
@@ -1005,11 +1036,27 @@ struct ReaderView: View {
                         .foregroundStyle(theme.text)
                         .padding(.vertical, DS.Spacing.sm)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .listRowBackground(theme.background)
+                        .listRowBackground(
+                            ZStack {
+                                theme.background
+                                if let image = backgroundStore.image {
+                                    Image(uiImage: image).resizable().scaledToFill()
+                                }
+                            }.clipped()
+                        )
                 }
             }
             .navigationTitle("阅读设置")
             .navigationBarTitleDisplayMode(.inline)
+            .onChange(of: backgroundPickerItem) { _, item in
+                guard let item else { return }
+                Task { @MainActor in
+                    if let data = try? await item.loadTransferable(type: Data.self) {
+                        backgroundStore.save(data)
+                    }
+                    backgroundPickerItem = nil
+                }
+            }
         }
         .presentationDetents([.medium, .large])
     }
@@ -1135,7 +1182,7 @@ struct ReaderView: View {
                 fontSize: fontSize,
                 lineSpacing: lineSpacing,
                 textColor: theme.text,
-                background: theme.background,
+                background: backgroundStore.hasImage ? .clear : theme.background,
                 onFilter: { selected in addFilterWords(selected) },
                 scrollEnabled: true,
                 inset: UIEdgeInsets(top: 4, left: margin, bottom: 16, right: margin)
@@ -1146,10 +1193,9 @@ struct ReaderView: View {
                 .font(.subheadline.weight(.semibold))
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 14)
-                .background(theme.background)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(theme.background.ignoresSafeArea())
+        .background(ReaderBackgroundView(fallback: theme.background))
         .ignoresSafeArea()
     }
 

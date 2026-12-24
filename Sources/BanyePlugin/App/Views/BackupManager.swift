@@ -10,6 +10,8 @@ struct ReaderBackup: Codable {
     var books: [ShelfBook] = []
     var chapters: [String: [BookChapter]] = [:]
     var bookmarks: [String: [Bookmark]] = [:]
+    /// 自定义阅读背景图（JPEG 数据），旧备份无此字段
+    var backgroundImage: Data?
 }
 
 enum BackupValue: Codable {
@@ -84,6 +86,7 @@ enum BackupManager {
                 backup.defaults[key] = .string(value)
             }
         }
+        backup.backgroundImage = ReaderBackgroundStore.shared.storedData
         backup.sources = sourceRepo.sources
         backup.books = shelf.books
         for entry in shelf.books {
@@ -110,6 +113,9 @@ enum BackupManager {
         }
         sourceRepo.replaceAll(backup.sources)
         shelf.replaceAll(books: backup.books, chapters: backup.chapters, bookmarks: backup.bookmarks)
+        if let imageData = backup.backgroundImage {
+            ReaderBackgroundStore.shared.save(imageData)
+        }
         BanyeTTS.shared.reloadFromDefaults()
         return "已导入备份：书源 \(backup.sources.count) 个，书籍 \(backup.books.count) 本"
     }
