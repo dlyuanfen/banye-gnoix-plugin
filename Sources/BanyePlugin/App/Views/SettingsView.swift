@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import PhotosUI
 import UniformTypeIdentifiers
 
@@ -52,6 +53,10 @@ struct SettingsView: View {
             }
             .edgeSwipeBack { dismiss() }
             .onAppear { githubBackup.resumePendingLoginIfNeeded() }
+            // 1.6.6：从浏览器授权切回时页面可能不重走 onAppear，回前台就恢复轮询
+            .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
+                githubBackup.resumePendingLoginIfNeeded()
+            }
             .navigationTitle("设置")
             .navigationBarTitleDisplayMode(.inline)
             .task { await recalcCache() }
@@ -293,35 +298,36 @@ struct SettingsView: View {
                     Label("退出 GitHub 登录", systemImage: "rectangle.portrait.and.arrow.right")
                 }
             } else if let code = githubBackup.pendingUserCode {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("在浏览器打开 GitHub 授权页，输入下面验证码：")
-                        .font(.subheadline)
-                    HStack(spacing: 12) {
-                        Text(code)
-                            .font(.title2.monospaced().weight(.semibold))
-                            .textSelection(.enabled)
-                        Button {
-                            // 复制纯验证码（去掉横杠），粘贴到 GitHub 直接可用
-                            UIPasteboard.general.string = code.replacingOccurrences(of: "-", with: "")
-                            toast = "已复制验证码（无横杠）"
-                        } label: {
-                            Label("复制", systemImage: "doc.on.doc")
-                        }
-                        .buttonStyle(.bordered)
+                // 1.6.6：验证码/授权链接/取消必须各占一行。挤在同一 Form 行时
+                // 点「打开授权页」会连带触发同行的「取消登录」，一点就取消。
+                Text("在浏览器打开 GitHub 授权页，输入下面验证码：")
+                    .font(.subheadline)
+                HStack(spacing: 12) {
+                    Text(code)
+                        .font(.title2.monospaced().weight(.semibold))
+                        .textSelection(.enabled)
+                    Spacer()
+                    Button {
+                        // 复制纯验证码（去掉横杠），粘贴到 GitHub 直接可用
+                        UIPasteboard.general.string = code.replacingOccurrences(of: "-", with: "")
+                        toast = "已复制验证码（无横杠）"
+                    } label: {
+                        Label("复制", systemImage: "doc.on.doc")
                     }
-                    if let url = githubBackup.pendingVerificationURL {
-                        Link(destination: url) {
-                            Label("打开 GitHub 授权页", systemImage: "safari")
-                        }
+                    .buttonStyle(.borderless)
+                }
+                if let url = githubBackup.pendingVerificationURL {
+                    Link(destination: url) {
+                        Label("打开 GitHub 授权页", systemImage: "safari")
                     }
-                    HStack(spacing: 8) {
-                        ProgressView().controlSize(.small)
-                        Text("等待授权…").foregroundStyle(.secondary)
-                    }
-                    // 1.6.5：不能用 .cancel 角色，切浏览器关页面会被系统误触发取消登录
-                    Button { githubBackup.cancelLogin() } label: {
-                        Text("取消登录")
-                    }
+                }
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.small)
+                    Text("等待授权…（切换应用不会打断登录）").foregroundStyle(.secondary)
+                }
+                // 不能用 .cancel 角色，切浏览器关页面会被系统误触发取消登录
+                Button { githubBackup.cancelLogin() } label: {
+                    Text("取消登录")
                 }
             } else {
                 Button {
@@ -408,6 +414,13 @@ struct SettingsView: View {
                     .foregroundStyle(.secondary)
                     .monospacedDigit()
             }
+            VStack(alignment: .leading, spacing: 6) {
+                Text("免责声明")
+                Text("本应用仅为阅读工具，不提供、不存储任何书籍内容。书源与书籍均由用户自行导入或添加，相关内容的版权归原作者及权利方所有；请仅访问你有权阅读的内容，不要将本应用用于任何侵权用途。因使用第三方书源或内容产生的纠纷与责任，由用户自行承担。GitHub 备份保存在用户自己的账号中，请妥善保管自己的账号与凭据。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            .padding(.vertical, 4)
         }
     }
 

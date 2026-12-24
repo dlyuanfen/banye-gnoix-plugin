@@ -191,6 +191,7 @@ final class GitHubBackupManager: ObservableObject {
             defaults.set(device.userCode, forKey: Keys.pendingUserCode)
             defaults.set(device.verificationURI, forKey: Keys.pendingVerificationURI)
             defaults.set(deadline, forKey: Keys.pendingExpiresAt)
+            defaults.synchronize() // 1.6.6：切浏览器后应用可能被回收，先落盘再走
             await pollForToken(deviceCode: device.deviceCode, userCode: device.userCode,
                                verificationURI: device.verificationURI,
                                deadline: deadline, interval: max(device.interval, 1),
@@ -198,9 +199,20 @@ final class GitHubBackupManager: ObservableObject {
         } catch {
             if loginCancelledByUser {
                 statusMessage = "已取消 GitHub 登录"
+            } else if error is CancellationError {
+                // 1.6.6：系统中断（切浏览器）不是用户取消，待授权状态还在就自动恢复轮询
+                statusMessage = "等待授权…（切换应用不会打断登录）"
+                scheduleResumePendingLogin()
             } else {
                 statusMessage = Self.chineseMessage(for: error, fallback: "GitHub 登录失败")
             }
+        }
+    }
+
+    /// 当前登录任务收尾（loginTask 清空）后恢复未过期授权轮询。
+    private func scheduleResumePendingLogin() {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
+            self?.resumePendingLoginIfNeeded()
         }
     }
 
@@ -295,6 +307,10 @@ final class GitHubBackupManager: ObservableObject {
         } catch {
             if loginCancelledByUser {
                 statusMessage = "已取消 GitHub 登录"
+            } else if error is CancellationError, Date() < deadline {
+                // 1.6.6：切浏览器时系统取消任务不算用户取消，未过期就自动恢复轮询
+                statusMessage = "等待授权…（切换应用不会打断登录）"
+                scheduleResumePendingLogin()
             } else {
                 statusMessage = Self.chineseMessage(for: error, fallback: "GitHub 登录失败")
             }
