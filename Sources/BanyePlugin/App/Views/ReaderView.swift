@@ -77,7 +77,7 @@ private struct ReaderPageSheet: View, Equatable {
             }
         }
         .padding(.top, 2)
-        .padding(.bottom, 0)
+        .padding(.bottom, 6) // 1.5.14 页脚只上移一点点
         .frame(width: screenWidth, height: screenHeight, alignment: .top)
         .background {
             ZStack {
@@ -176,7 +176,7 @@ struct ReaderView: View {
             let margin = min(44, max(10, pageMargin))
             let layout = PageLayout(
                 width: max(1, geometry.size.width - margin * 2),
-                height: max(1, geometry.size.height - 18), // 1.5.11 页眉去掉：顶2+正文+间距2+页脚14=满屏，分页同步
+                height: max(1, geometry.size.height - 24), // 1.5.14 页脚上移6：顶2+正文+间距2+页脚14+底6=满屏，分页同步
                 fontSize: min(30, max(14, fontSize)), lineSpacing: min(20, max(2, lineSpacing)),
                 fontName: fontName
             )
@@ -185,10 +185,10 @@ struct ReaderView: View {
                 if scrollMode {
                     VStack(spacing: 6) {
                         scrollReader(layout: layout)
-                            .frame(width: layout.width, height: max(1, geometry.size.height - 28))
+                            .frame(width: layout.width, height: max(1, geometry.size.height - 34))
                         if !immersive { pageFooter(rightText: bookPercentText(chapterFraction: scrollProgress), margin: 0) }
                     }
-                    .padding(.horizontal, margin).padding(.top, 2).padding(.bottom, 4)
+                    .padding(.horizontal, margin).padding(.top, 2).padding(.bottom, 10) // 1.5.14 页脚上移一点点
                 } else {
                     // 整页翻：页眉/正文/页脚是一整张全屏页一起滑动，无框架感
                     page(layout: layout, screenWidth: geometry.size.width,
