@@ -105,11 +105,12 @@ struct BookshelfView: View {
 
     private var gridContent: some View {
         GeometryReader { geo in
-            let spacing: CGFloat = 16
-            let width = (geo.size.width - 32 - spacing * 2) / 3
+            // 1.5.23：封面偏大，改四列缩小
+            let spacing: CGFloat = 14
+            let width = (geo.size.width - 32 - spacing * 3) / 4
             ScrollView {
-                LazyVGrid(columns: Array(repeating: GridItem(.fixed(width), spacing: spacing), count: 3),
-                          spacing: 22) {
+                LazyVGrid(columns: Array(repeating: GridItem(.fixed(width), spacing: spacing), count: 4),
+                          spacing: 20) {
                     ForEach(shelf.books) { item in
                         Button { openReading(item.book) } label: {
                             gridCell(item, width: width)
@@ -164,11 +165,11 @@ struct BookshelfView: View {
                 BookCover(url: item.book.displayCover, width: width, height: width * 1.4,
                           fallbackText: item.book.name)
                 Text(item.progress > 0 ? "已读 \(Int(item.progress * 100))%" : "未读")
-                    .font(.system(size: 13, weight: .medium))
+                    .font(.system(size: 11, weight: .medium))
                     .foregroundStyle(.white)
                     .shadow(color: .black.opacity(0.6), radius: 2)
-                    .padding(.leading, 8)
-                    .padding(.bottom, 6)
+                    .padding(.leading, 6)
+                    .padding(.bottom, 5)
                 if item.hasUpdate {
                     VStack {
                         HStack {
@@ -184,7 +185,7 @@ struct BookshelfView: View {
             .frame(width: width, height: width * 1.4)
             .clipShape(RoundedRectangle(cornerRadius: 10))
             Text(item.book.name)
-                .font(.system(size: 17))
+                .font(.system(size: 14))
                 .foregroundStyle(.primary)
                 .lineLimit(1)
                 .frame(width: width, alignment: .leading)

@@ -80,6 +80,18 @@ private struct ReaderPageSheet: View, Equatable {
         }
         .padding(.top, 2 + topInset) // 1.5.17 背景铺满顶部安全区，正文位置不变
         .padding(.bottom, 6) // 1.5.14 页脚只上移一点点
+        // 1.5.23：左上角章节名小灰字，放在状态栏与正文之间的空隙里，
+        // overlay 不占布局，正文排版一分不动
+        .overlay(alignment: .topLeading) {
+            if !immersive {
+                Text(title)
+                    .font(.system(size: 12))
+                    .foregroundStyle(textColor.opacity(0.55))
+                    .lineLimit(1)
+                    .padding(.leading, margin)
+                    .padding(.top, max(2, topInset - (fontSize + lineSpacing) / 2 + 1))
+            }
+        }
         .frame(width: screenWidth, height: screenHeight, alignment: .top)
         .background {
             ZStack {
@@ -216,6 +228,17 @@ struct ReaderView: View {
                         if !immersive { pageFooter(rightText: bookPercentText(chapterFraction: scrollProgress), margin: 0) }
                     }
                     .padding(.horizontal, margin).padding(.top, 2 + topInset).padding(.bottom, 10) // 1.5.14 页脚上移一点点
+                    // 1.5.23：滚动模式同样左上角章节小灰字，不占布局
+                    .overlay(alignment: .topLeading) {
+                        if !immersive {
+                            Text(chapters[safe: currentIndex]?.title ?? "")
+                                .font(.system(size: 12))
+                                .foregroundStyle(theme.text.opacity(0.55))
+                                .lineLimit(1)
+                                .padding(.leading, margin)
+                                .padding(.top, max(2, topInset - (clampedFontSize + clampedLineSpacing) / 2 + 1))
+                        }
+                    }
                 } else {
                     // 整页翻：页眉/正文/页脚是一整张全屏页一起滑动，无框架感
                     page(layout: layout, screenWidth: Double(geometry.size.width),
@@ -526,7 +549,7 @@ struct ReaderView: View {
         let visual = ZStack {
             ForEach(-1...1, id: \.self) { relative in
                 ReaderPageSheet(
-                    title: chapters[safe: currentIndex]?.title ?? "正文",
+                    title: chapters[safe: currentIndex + relative]?.title ?? "正文",
                     footerRight: adjacentFooterText(pages: pages, pageNumber: pageNumber, relative: relative),
                     bodyText: adjacentBodyText(pages: pages, pageNumber: pageNumber, relative: relative),
                     margin: margin, contentWidth: layout.width, contentHeight: layout.height,
