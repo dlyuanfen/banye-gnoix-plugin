@@ -467,6 +467,30 @@ struct ReaderView: View {
         return "\(page)/\(total)  \(bookPercentText(chapterFraction: fraction))"
     }
 
+
+    /// 相邻页正文：章内取本章页；跨章取预载的相邻章首/末页，
+    /// 未预载好则空白（绝不显示「上一章/下一章」占位页）。
+    private func adjacentBodyText(pages: TextPagination, pageNumber: Int, relative: Int) -> String {
+        if pages.ranges.indices.contains(pageNumber + relative) {
+            return pages.text.isEmpty ? "本章暂无正文（源站返回占位图），请换源" : pages.text(at: pageNumber + relative)
+        }
+        guard relative != 0, let adj = reader.adjacentPagination(relative), !adj.ranges.isEmpty else { return "" }
+        return adj.text(at: relative > 0 ? 0 : adj.ranges.count - 1)
+    }
+
+    private func adjacentFooterText(pages: TextPagination, pageNumber: Int, relative: Int) -> String {
+        if pages.ranges.indices.contains(pageNumber + relative) {
+            return footerRightText(pages: pages, relative: relative)
+        }
+        guard relative != 0, let adj = reader.adjacentPagination(relative), !adj.ranges.isEmpty else { return "" }
+        let total = adj.ranges.count
+        let page = relative > 0 ? 1 : total
+        let chapter = currentIndex + relative
+        let fraction = Double(page - 1) / Double(total)
+        let percent = chapters.isEmpty ? 0 : min(1, max(0, (Double(chapter) + fraction) / Double(chapters.count))) * 100
+        return "\(page)/\(total)  \(String(format: "%.2f%%", percent))"
+    }
+
     private func renderedPage(_ pages: TextPagination, layout: PageLayout, screenWidth: Double, screenHeight: Double, margin: Double) -> some View {
         let pageNumber = reader.pageIndex
         let label = pages.text.isEmpty ? "本章暂无正文" : pages.text(at: pageNumber)
@@ -476,10 +500,8 @@ struct ReaderView: View {
             ForEach(-1...1, id: \.self) { relative in
                 ReaderPageSheet(
                     title: chapters[safe: currentIndex]?.title ?? "正文",
-                    footerRight: footerRightText(pages: pages, relative: relative),
-                    bodyText: pages.ranges.indices.contains(pageNumber + relative)
-                        ? (pages.text.isEmpty ? "本章暂无正文（源站返回占位图），请换源" : pages.text(at: pageNumber + relative))
-                        : (relative < 0 ? "上一章" : "下一章"),
+                    footerRight: adjacentFooterText(pages: pages, pageNumber: pageNumber, relative: relative),
+                    bodyText: adjacentBodyText(pages: pages, pageNumber: pageNumber, relative: relative),
                     margin: margin, contentWidth: layout.width, contentHeight: layout.height,
                     screenWidth: screenWidth, screenHeight: screenHeight,
                     background: theme.background, textColor: theme.text,
@@ -588,7 +610,7 @@ struct ReaderView: View {
         settlingOffset = 0
         let chapter = currentIndex
         let page = reader.pageIndex
-        withAnimation(.timingCurve(0.25, 0.1, 0.25, 1, duration: 0.28), completionCriteria: .removed) {
+        withAnimation(.timingCurve(0.22, 0.61, 0.36, 1, duration: 0.32), completionCriteria: .removed) {
             settlingOffset = -Double(direction) * screenWidth
         } completion: {
             guard settlingID == id else { return }
@@ -631,7 +653,7 @@ struct ReaderView: View {
         let chapter = currentIndex
         let page = reader.pageIndex
         // 手指离开后仅补完剩余位移；点击翻页不经过此动画。
-        withAnimation(.timingCurve(0.25, 0.1, 0.25, 1, duration: 0.24), completionCriteria: .removed) {
+        withAnimation(.timingCurve(0.22, 0.61, 0.36, 1, duration: 0.26), completionCriteria: .removed) {
             settlingOffset = direction == 0 ? 0 : -Double(direction) * screenWidth
         } completion: {
             guard settlingID == id else { return }

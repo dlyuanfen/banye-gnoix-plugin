@@ -10,6 +10,8 @@ public final class ReadingSession: ObservableObject {
     @Published public private(set) var isLoading = false
     @Published public private(set) var errorMessage: String?
     @Published public var message: String?
+    /// 相邻章预载完成计数，驱动相邻页刷新
+    @Published public private(set) var prefetchRevision = 0
     public private(set) var anchor: Int
 
     private let chapterCount: Int
@@ -90,6 +92,12 @@ public final class ReadingSession: ObservableObject {
 
     public func retry() { show(chapter: chapterIndex, offset: anchor) }
 
+    /// 相邻章预载分页（跨章翻页时直接展示其首/末页，不出现占位页）
+    public func adjacentPagination(_ direction: Int) -> TextPagination? {
+        guard let layout else { return nil }
+        return paginationCache[cacheKey(chapterIndex + direction, layout)]
+    }
+
     public func turn(_ direction: Int) {
         guard !isLoading, let pagination, direction != 0 else { return }
         let next = pageIndex + (direction > 0 ? 1 : -1)
@@ -121,11 +129,11 @@ public final class ReadingSession: ObservableObject {
         let token = generation
         loadTask?.cancel()
         prefetchTask?.cancel()
-        chapterIndex = chapter
-        anchor = offset
         errorMessage = nil
         // 预计算分页命中：同步上屏，无加载态、无重排版
         if let cached = paginationCache[cacheKey(chapter, layout)] {
+            chapterIndex = chapter
+            anchor = offset
             pagination = cached
             pageIndex = cached.page(containing: offset)
             anchor = offset == Int.max ? cached.ranges[pageIndex].location
@@ -135,8 +143,13 @@ public final class ReadingSession: ObservableObject {
             prefetchAdjacent(chapter: chapter, layout: layout)
             return
         }
-        pagination = nil
-        pageIndex = 0
+        // 1.5.15：缓存未命中也保留当前页显示，加载完再原子切换，
+        // 不出现加载/占位页；首次进入（无当前页）才显示加载态。
+        if pagination == nil {
+            chapterIndex = chapter
+            anchor = offset
+            pageIndex = 0
+        }
         isLoading = true
         trimCache()
         loadTask = Task {
@@ -151,6 +164,7 @@ public final class ReadingSession: ObservableObject {
                     try await calculation.value
                 } onCancel: { calculation.cancel() }
                 guard generation == token, !Task.isCancelled else { return }
+                chapterIndex = chapter
                 pagination = pages
                 paginationCache[cacheKey(chapter, layout)] = pages
                 pageIndex = pages.page(containing: offset)
@@ -170,18 +184,19 @@ public final class ReadingSession: ObservableObject {
     /// 后台预取相邻章正文并预计算分页，跨章翻页时直接命中缓存。
     private func prefetchAdjacent(chapter: Int, layout: PageLayout) {
         prefetchTask?.cancel()
-        prefetchTask = Task(priority: .utility) {
+        prefetchTask = Task(priority: .userInitiated) {
             for index in [chapter + 1, chapter - 1] where (0..<chapterCount).contains(index) {
                 guard !Task.isCancelled else { return }
                 let key = cacheKey(index, layout)
                 if paginationCache[key] != nil { continue }
                 guard let text = try? await content(at: index), !Task.isCancelled else { continue }
                 let images = anchorsByChapter[index] ?? []
-                let pages = await Task.detached(priority: .utility) {
+                let pages = await Task.detached(priority: .userInitiated) {
                     try? TextPagination(text: text, layout: layout, images: images)
                 }.value
                 guard !Task.isCancelled, let pages else { continue }
                 paginationCache[key] = pages
+                prefetchRevision += 1
                 // 只保留当前章 ±1 的分页缓存，防内存膨胀
                 paginationCache = paginationCache.filter { entry in
                     guard let ch = Int(entry.key.prefix(while: { $0 != "|" })) else { return false }
