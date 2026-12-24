@@ -223,7 +223,7 @@ struct ReaderView: View {
                          screenHeight: Double(geometry.size.height), margin: margin, topInset: topInset)
                         .frame(width: geometry.size.width, height: geometry.size.height)
                 }
-                // 1.5.24：左上角章节名固定顶层，翻页不跟随移动；完整显示，长标题自动缩字号
+                // 1.5.25：左上角章节名固定顶层再上移约8pt，翻页不跟随移动；完整显示，长标题自动缩字号
                 if !immersive {
                     Text(chapters[safe: currentIndex]?.title ?? "")
                         .font(.system(size: 12))
@@ -232,7 +232,7 @@ struct ReaderView: View {
                         .minimumScaleFactor(0.55)
                         .frame(width: max(1, geometry.size.width - margin * 2), alignment: .leading)
                         .padding(.leading, margin)
-                        .padding(.top, max(2, topInset - (clampedFontSize + clampedLineSpacing) / 2 + 1))
+                        .padding(.top, max(2, topInset - (clampedFontSize + clampedLineSpacing) / 2 - 7))
                         .frame(width: geometry.size.width, height: geometry.size.height, alignment: .topLeading)
                         .allowsHitTesting(false)
                 }
