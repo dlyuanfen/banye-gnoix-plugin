@@ -53,11 +53,13 @@ struct SearchView: View {
                     }
                 }
             }
-            .searchable(text: $input, prompt: "书名 / 作者")
-            .onSubmit(of: .search) { startSearch(input) }
+            // 1.6.5：搜索框从底部移到顶部，搜索历史在它下面（idleContent 第一块）
             .safeAreaInset(edge: .top) {
-                if model.isSearching || model.searchedCount > 0 {
-                    progressBar
+                VStack(spacing: 0) {
+                    searchBar
+                    if model.isSearching || model.searchedCount > 0 {
+                        progressBar
+                    }
                 }
             }
             .onChange(of: preciseOnly) { _, value in
@@ -98,6 +100,39 @@ struct SearchView: View {
                 }
             }
         }
+    }
+
+    // MARK: - 顶部搜索框
+
+    private var searchBar: some View {
+        HStack(spacing: DS.Spacing.sm) {
+            HStack(spacing: 6) {
+                Image(systemName: "magnifyingglass")
+                    .foregroundStyle(.secondary)
+                TextField("书名 / 作者", text: $input)
+                    .submitLabel(.search)
+                    .autocorrectionDisabled()
+                    .onSubmit { startSearch(input) }
+                if !input.isEmpty {
+                    Button { input = "" } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("清空")
+                }
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
+            .background(Color.secondary.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
+            Button("搜索") { startSearch(input) }
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(DS.accent)
+                .disabled(input.trimmingCharacters(in: .whitespaces).isEmpty)
+        }
+        .padding(.horizontal, DS.Spacing.lg)
+        .padding(.vertical, DS.Spacing.sm)
+        .background(.bar)
     }
 
     // MARK: - 进度条

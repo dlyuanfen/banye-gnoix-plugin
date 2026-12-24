@@ -127,7 +127,7 @@ final class GitHubBackupManager: ObservableObject {
     }
 
     /// 恢复未完成的设备码登录轮询（切浏览器授权回来/应用被回收后，1.6.4）。
-    private func resumePendingLoginIfNeeded() {
+    func resumePendingLoginIfNeeded() { // 1.6.5：设置页每次出现都恢复未过期授权轮询
         guard loginTask == nil, Self.loadTokenFromKeychain() == nil else { return }
         let defaults = UserDefaults.standard
         guard let deviceCode = defaults.string(forKey: Keys.pendingDeviceCode),

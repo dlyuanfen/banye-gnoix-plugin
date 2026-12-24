@@ -317,10 +317,10 @@ struct ReaderView: View {
                 controlOverlay
                 // 1.6.3 横屏自动滚屏：一条细细的透明线从上滑到下，滑到底翻页；
                 // 竖屏/滚动模式不显示，不影响阅读观感
-                if autoTurning && !scrollMode && geometry.size.width > geometry.size.height {
+                if autoTurning && geometry.size.width > geometry.size.height {
                     Rectangle()
-                        .fill(theme.text.opacity(0.16))
-                        .frame(width: geometry.size.width, height: 1.5)
+                        .fill(theme.text.opacity(0.28))
+                        .frame(width: geometry.size.width, height: 2)
                         .position(x: geometry.size.width / 2,
                                   y: CGFloat(autoScrollProgress) * geometry.size.height)
                         .allowsHitTesting(false)
@@ -330,7 +330,7 @@ struct ReaderView: View {
             .background {
                 TwoFingerDoubleTap(enabled: autoScrollGesture && !scrollMode) {
                     autoTurning.toggle()
-                    if autoTurning { pageTurnMode = autoScrollAnimation }
+                    if autoTurning { pageTurnMode = autoScrollAnimation } // 滚动模式也切分页自动翻，否则计时到了没页可翻
                     reader.message = autoTurning ? "自动滚屏已开启" : "自动滚屏已关闭"
                 }
             }
@@ -412,20 +412,35 @@ struct ReaderView: View {
         .onChange(of: reader.pageIndex) { _, _ in followTTSIfNeeded() }
         .onChange(of: currentIndex) { _, _ in followTTSIfNeeded() }
         .task(id: autoTurning) {
+            // 1.6.5 重写：旧计时被 scenePhase/滚动模式/菜单状态卡住会永远不动
+            // （Gnoix 宿主里 scenePhase 不一定是 .active）。现在只在弹窗/面板打开时暂停，
+            // 到时翻页，动画没完成还有兜底直翻，绝不等着不动。
             guard autoTurning else { autoScrollProgress = 0; return }
             var elapsed: Double = 0
             while !Task.isCancelled && autoTurning {
-                try? await Task.sleep(nanoseconds: 50_000_000)
+                try? await Task.sleep(nanoseconds: 100_000_000)
                 guard autoTurning else { break }
-                // 菜单打开/滚动模式时暂停计时，透明线也停住
-                guard !showControls, !showAutoScrollPopup, !scrollMode, scenePhase == .active else { continue }
-                elapsed += 0.05
+                let paused = showSettings || showCatalog || showTTS || showPageTurn
+                    || showSourceSwitch || showBookmarks || showCopyActions || showAutoScrollPopup
+                guard !paused else { continue }
+                elapsed += 0.1
                 let total = max(2, autoScrollSeconds)
                 autoScrollProgress = min(1, elapsed / total)
                 if elapsed >= total {
                     elapsed = 0
                     autoScrollProgress = 0
+                    if scrollMode { pageTurnMode = autoScrollAnimation }
+                    let chapterBefore = currentIndex
+                    let pageBefore = reader.pageIndex
+                    if settlingOffset != nil { resetDrag() }
                     animatedTurn(1, screenWidth: UIScreen.main.bounds.width)
+                    // 兜底：翻页动画被宿主打断没完成时，直接翻过去
+                    try? await Task.sleep(nanoseconds: 700_000_000)
+                    if autoTurning, currentIndex == chapterBefore,
+                       reader.pageIndex == pageBefore, !reader.isLoading {
+                        resetDrag()
+                        turn(1)
+                    }
                 }
             }
             autoScrollProgress = 0
@@ -899,7 +914,7 @@ struct ReaderView: View {
                     showAutoScrollPopup.toggle()
                 }
             } label: {
-                Image(systemName: autoTurning ? "arrow.down.circle.fill" : "arrow.down.circle")
+                Image(systemName: autoTurning ? "pause.circle.fill" : "text.line.first.and.arrowtriangle.forward")
                     .font(.system(size: 19))
                     .foregroundStyle(autoTurning ? DS.accent : Color.black.opacity(0.75))
             }.accessibilityLabel("自动滚屏")
@@ -1341,7 +1356,7 @@ struct ReaderView: View {
                     autoTurning = false
                     reader.message = "自动滚屏已关闭"
                 } else {
-                    if !scrollMode { pageTurnMode = autoScrollAnimation }
+                    pageTurnMode = autoScrollAnimation // 1.6.5：滚动模式点开始也切分页自动翻页+横屏透明线
                     autoTurning = true
                     reader.message = "自动滚屏已开启"
                 }
@@ -1512,6 +1527,9 @@ struct ReaderView: View {
                 Section("翻页配置") {
                     Toggle("双指双击启动/关闭自动滚屏", isOn: $autoScrollGesture)
                     Toggle("自动滚屏（自动翻页）", isOn: $autoTurning)
+                        .onChange(of: autoTurning) { _, on in
+                            if on { pageTurnMode = autoScrollAnimation }
+                        }
                     HStack {
                         Text("自动滚屏单页时间")
                         Spacer()

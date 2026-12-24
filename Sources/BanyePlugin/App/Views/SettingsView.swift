@@ -51,6 +51,7 @@ struct SettingsView: View {
                 aboutSection
             }
             .edgeSwipeBack { dismiss() }
+            .onAppear { githubBackup.resumePendingLoginIfNeeded() }
             .navigationTitle("设置")
             .navigationBarTitleDisplayMode(.inline)
             .task { await recalcCache() }
@@ -317,7 +318,7 @@ struct SettingsView: View {
                         ProgressView().controlSize(.small)
                         Text("等待授权…").foregroundStyle(.secondary)
                     }
-                    Button(role: .cancel) { githubBackup.cancelLogin() } label: {
+                    Button { githubBackup.cancelLogin() } // 1.6.5：不能用 .cancel 角色，切浏览器关页面会被系统误触发取消登录 label: {
                         Text("取消登录")
                     }
                 }
