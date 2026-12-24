@@ -178,10 +178,10 @@ struct ReaderView: View {
             let margin = min(44, max(10, pageMargin))
             // 1.5.17：根视图忽略上下安全区，geometry 为全屏尺寸；
             // 分页高度扣掉顶部安全区，正文/页脚位置与之前一致，只是背景铺满顶部
-            let topInset = geometry.safeAreaInsets.top
+            let topInset = Double(geometry.safeAreaInsets.top)
             let layout = PageLayout(
-                width: max(1, geometry.size.width - margin * 2),
-                height: max(1, geometry.size.height - topInset - 24), // 1.5.14 页脚上移6：顶2+正文+间距2+页脚14+底6=满屏，分页同步
+                width: max(1, Double(geometry.size.width) - margin * 2),
+                height: max(1, Double(geometry.size.height) - topInset - 24), // 1.5.14 页脚上移6：顶2+正文+间距2+页脚14+底6=满屏，分页同步
                 fontSize: min(30, max(14, fontSize)), lineSpacing: min(20, max(2, lineSpacing)),
                 fontName: fontName
             )
@@ -190,14 +190,14 @@ struct ReaderView: View {
                 if scrollMode {
                     VStack(spacing: 6) {
                         scrollReader(layout: layout)
-                            .frame(width: layout.width, height: max(1, geometry.size.height - topInset - 34))
+                            .frame(width: CGFloat(layout.width), height: CGFloat(max(1, Double(geometry.size.height) - topInset - 34)))
                         if !immersive { pageFooter(rightText: bookPercentText(chapterFraction: scrollProgress), margin: 0) }
                     }
                     .padding(.horizontal, margin).padding(.top, 2 + topInset).padding(.bottom, 10) // 1.5.14 页脚上移一点点
                 } else {
                     // 整页翻：页眉/正文/页脚是一整张全屏页一起滑动，无框架感
-                    page(layout: layout, screenWidth: geometry.size.width,
-                         screenHeight: geometry.size.height, margin: margin, topInset: topInset)
+                    page(layout: layout, screenWidth: Double(geometry.size.width),
+                         screenHeight: Double(geometry.size.height), margin: margin, topInset: topInset)
                         .frame(width: geometry.size.width, height: geometry.size.height)
                 }
                 // 阅读页调光：纯黑覆盖层压暗，不影响点击（allowsHitTesting false）
