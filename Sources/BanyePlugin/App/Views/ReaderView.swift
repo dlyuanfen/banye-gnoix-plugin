@@ -173,12 +173,21 @@ struct ReaderView: View {
         ))
     }
 
+    /// 窗口真实顶部安全区（刘海/灵动岛高度），不受 ignoresSafeArea 影响
+    private static var windowTopInset: Double {
+        let windows = UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .flatMap { $0.windows }
+        let window = windows.first { $0.isKeyWindow } ?? windows.first
+        return Double(window?.safeAreaInsets.top ?? 0)
+    }
+
     var body: some View {
         GeometryReader { geometry in
             let margin = min(44, max(10, pageMargin))
-            // 1.5.17：根视图忽略上下安全区，geometry 为全屏尺寸；
-            // 分页高度扣掉顶部安全区，正文/页脚位置与之前一致，只是背景铺满顶部
-            let topInset = Double(geometry.safeAreaInsets.top)
+            // 1.5.19：根视图忽略上下安全区后 geometry.safeAreaInsets.top 为 0，
+            // 正文会顶进刘海；改从窗口取真实顶部安全区，背景铺顶、正文下移安全区下
+            let topInset = max(Double(geometry.safeAreaInsets.top), Self.windowTopInset)
             let layout = PageLayout(
                 width: max(1, Double(geometry.size.width) - margin * 2),
                 height: max(1, Double(geometry.size.height) - topInset - 24), // 1.5.14 页脚上移6：顶2+正文+间距2+页脚14+底6=满屏，分页同步
