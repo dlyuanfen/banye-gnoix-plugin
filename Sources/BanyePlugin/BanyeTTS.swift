@@ -18,6 +18,13 @@ struct TTSSource: Codable, Identifiable, Hashable {
         template: "https://tts.baidu.com/text2audio?per={{per}}&cuid=baidu_speech_demo&idx=1&cod=2&lan=zh&ctp=1&vol=9&aue=6&pdt=505&spd={{speakSpeed}}&_res_tag_=audio&tex={{speakText}}",
         builtin: true
     )
+    /// 百度官方接口（用户自备 API Key + Secret Key，Key 只存本机 Keychain）
+    static let baiduCustom = TTSSource(
+        id: "builtin.baiduCustom",
+        name: "百度听书（自定义Key）",
+        template: "",
+        builtin: true
+    )
     /// 系统语音（无链接模板，走 AVSpeechSynthesizer）
     static let system = TTSSource(id: "builtin.system", name: "系统语音", template: "", builtin: true)
 }
@@ -47,6 +54,11 @@ final class BanyeTTS: NSObject, ObservableObject, AVSpeechSynthesizerDelegate, A
     @Published var errorMessage: String?
     @Published var isPaused = false
     @Published private(set) var customSources: [TTSSource] = []
+    /// 是否已保存百度自定义 Key（Key 本身只存 Keychain，不进备份）
+    @Published private(set) var hasBaiduKey = false
+    /// 自定义 Key 测试结果提示
+    @Published var baiduKeyStatus: String?
+    @Published private(set) var isTestingBaiduKey = false
     @Published var selectedSourceId: String {
         didSet { UserDefaults.standard.set(selectedSourceId, forKey: "tts.sourceId") }
     }
@@ -75,7 +87,7 @@ final class BanyeTTS: NSObject, ObservableObject, AVSpeechSynthesizerDelegate, A
     private var systemTitle = ""
     private var restartingSystem = false
 
-    var allSources: [TTSSource] { [TTSSource.baidu, TTSSource.system] + customSources }
+    var allSources: [TTSSource] { [TTSSource.baidu, TTSSource.baiduCustom, TTSSource.system] + customSources }
     var selectedSource: TTSSource {
         allSources.first { $0.id == selectedSourceId } ?? TTSSource.baidu
     }
@@ -91,6 +103,7 @@ final class BanyeTTS: NSObject, ObservableObject, AVSpeechSynthesizerDelegate, A
         speed = Self.speedOptions.contains(savedSpeed) ? savedSpeed : 1.0
         super.init()
         synth.delegate = self
+        hasBaiduKey = Self.loadBaiduKey() != nil
         if let data = defaults.data(forKey: "tts.customSources"),
            let decoded = try? JSONDecoder().decode([TTSSource].self, from: data) {
             customSources = decoded
@@ -145,6 +158,10 @@ final class BanyeTTS: NSObject, ObservableObject, AVSpeechSynthesizerDelegate, A
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio)
         try? AVAudioSession.sharedInstance().setActive(true)
         generation += 1
+        if selectedSource.id == TTSSource.baiduCustom.id, Self.loadBaiduKey() == nil {
+            errorMessage = "请先在听书里填写百度 API Key 和 Secret Key"
+            return
+        }
         if selectedSource.id == TTSSource.system.id {
             speakWithSystem(title: title, body: body)
         } else {
@@ -213,26 +230,35 @@ final class BanyeTTS: NSObject, ObservableObject, AVSpeechSynthesizerDelegate, A
             onFinished?()
             return
         }
-        guard let url = chunkURL(chunks[chunkIndex]) else {
+        let chunk = chunks[chunkIndex]
+        let isCustom = selectedSource.id == TTSSource.baiduCustom.id
+        let url = isCustom ? nil : chunkURL(chunk)
+        guard isCustom || url != nil else {
             fail("听书链接无效，请检查听书源模板")
             return
         }
-        // 百度返回 WAV，AVPlayer 流式播放常无声；先整段下载再用 AVAudioPlayer 播
+        // 百度返回音频数据，AVPlayer 流式播放常无声；先整段下载再用 AVAudioPlayer 播
         downloadTask?.cancel()
         downloadTask = Task { [weak self] in
             do {
-                var request = URLRequest(url: url)
-                request.timeoutInterval = 20
-                request.setValue("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15",
-                                 forHTTPHeaderField: "User-Agent")
-                request.setValue("https://tts.baidu.com/", forHTTPHeaderField: "Referer")
-                let (data, response) = try await URLSession.shared.data(for: request)
-                guard let self, gen == self.generation else { return }
-                let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-                guard status == 200, data.count > 1000 else {
-                    self.fail("听书源返回异常（\(status)），请换发音人或稍后再试")
-                    return
+                let data: Data
+                if isCustom {
+                    data = try await Self.baiduSynthesize(text: chunk, per: self?.voicePer ?? 0)
+                } else {
+                    var request = URLRequest(url: url!)
+                    request.timeoutInterval = 20
+                    request.setValue("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15",
+                                     forHTTPHeaderField: "User-Agent")
+                    request.setValue("https://tts.baidu.com/", forHTTPHeaderField: "Referer")
+                    let (body, response) = try await URLSession.shared.data(for: request)
+                    let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+                    guard status == 200, body.count > 1000 else {
+                        self?.fail("听书源返回异常（\(status)），请换发音人或稍后再试")
+                        return
+                    }
+                    data = body
                 }
+                guard let self, gen == self.generation else { return }
                 let audio = try AVAudioPlayer(data: data)
                 audio.delegate = self
                 audio.enableRate = true
@@ -292,6 +318,189 @@ final class BanyeTTS: NSObject, ObservableObject, AVSpeechSynthesizerDelegate, A
         systemIndex = 0
         isSpeaking = false
         isPaused = false
+    }
+
+    // MARK: - 百度自定义 Key（官方接口）
+
+    private static let baiduKeychainService = "com.dlyuanfen.yuedu.baidu-tts"
+    private static var cachedToken: (value: String, expires: Date, apiKey: String)?
+
+    /// 保存 API Key + Secret Key 到 Keychain（不进任何备份），并选中自定义源
+    func saveBaiduKey(apiKey: String, secretKey: String) {
+        let api = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        let secret = secretKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !api.isEmpty, !secret.isEmpty else {
+            baiduKeyStatus = "请填写完整的 API Key 和 Secret Key"
+            return
+        }
+        Self.storeBaiduKey(apiKey: api, secretKey: secret)
+        Self.cachedToken = nil
+        hasBaiduKey = true
+        selectedSourceId = TTSSource.baiduCustom.id
+        baiduKeyStatus = "已保存，点「测试发音」试听"
+    }
+
+    func clearBaiduKey() {
+        Self.deleteBaiduKey()
+        Self.cachedToken = nil
+        hasBaiduKey = false
+        baiduKeyStatus = "已清除保存的 Key"
+        if selectedSourceId == TTSSource.baiduCustom.id {
+            selectedSourceId = TTSSource.baidu.id
+        }
+    }
+
+    /// 测试发音：用当前输入（留空则用已保存的）换 token 并合成一句试听
+    func testBaiduVoice(apiKey: String, secretKey: String) {
+        let api = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        let secret = secretKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !api.isEmpty || !secret.isEmpty {
+            guard !api.isEmpty, !secret.isEmpty else {
+                baiduKeyStatus = "API Key 和 Secret Key 要一起填写"
+                return
+            }
+            saveBaiduKey(apiKey: api, secretKey: secret)
+        }
+        guard Self.loadBaiduKey() != nil else {
+            baiduKeyStatus = "请先填写 API Key 和 Secret Key"
+            return
+        }
+        stop()
+        onFinished = nil
+        isTestingBaiduKey = true
+        baiduKeyStatus = "正在测试…"
+        let per = voicePer
+        let voiceName = selectedVoice.name
+        downloadTask = Task { [weak self] in
+            do {
+                let data = try await Self.baiduSynthesize(
+                    text: "你好，这是百度听书发音测试，当前发音人\(voiceName)。", per: per)
+                guard let self, !Task.isCancelled else { return }
+                try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio)
+                try? AVAudioSession.sharedInstance().setActive(true)
+                let audio = try AVAudioPlayer(data: data)
+                audio.enableRate = true
+                audio.rate = Float(self.speed)
+                self.player = audio
+                audio.prepareToPlay()
+                if audio.play() {
+                    self.baiduKeyStatus = "测试成功，正在播放（\(voiceName)）"
+                } else {
+                    self.baiduKeyStatus = "合成成功但播放失败，请重试"
+                }
+            } catch {
+                guard let self, !Task.isCancelled else { return }
+                self.baiduKeyStatus = "测试失败：\(error.localizedDescription)"
+            }
+            self?.isTestingBaiduKey = false
+        }
+    }
+
+    struct BaiduTTSError: LocalizedError {
+        var message: String
+        var errorDescription: String? { message }
+    }
+
+    /// 官方接口合成：先用 Key 换 access_token（缓存到过期前），再 POST 合成
+    private static func baiduSynthesize(text: String, per: Int) async throws -> Data {
+        guard let key = loadBaiduKey() else {
+            throw BaiduTTSError(message: "未填写百度 API Key 和 Secret Key")
+        }
+        let token = try await baiduToken(apiKey: key.api, secretKey: key.secret)
+        var request = URLRequest(url: URL(string: "https://tsn.baidu.com/text2audio")!)
+        request.httpMethod = "POST"
+        request.timeoutInterval = 20
+        request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
+        let fields: [(String, String)] = [
+            ("tex", text), ("tok", token), ("cuid", "yuedu-ios"), ("ctp", "1"),
+            ("lan", "zh"), ("spd", "5"), ("pit", "5"), ("vol", "9"),
+            ("per", "\(per)"), ("aue", "3")
+        ]
+        request.httpBody = fields.map { "\($0.0)=\(formEncode($0.1))" }
+            .joined(separator: "&").data(using: .utf8)
+        let (data, response) = try await URLSession.shared.data(for: request)
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        // 失败时百度返回 JSON 错误（err_no/err_msg），成功返回音频
+        if let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+           let msg = (json["err_msg"] as? String) ?? (json["error_msg"] as? String) {
+            let code = (json["err_no"] as? NSNumber)?.intValue ?? status
+            if code == 502 || code == 503 { cachedToken = nil }
+            throw BaiduTTSError(message: "百度合成失败（\(code)）：\(msg)")
+        }
+        guard status == 200, data.count > 1000 else {
+            throw BaiduTTSError(message: "百度合成返回异常（\(status)），请换发音人或稍后再试")
+        }
+        return data
+    }
+
+    private static func baiduToken(apiKey: String, secretKey: String) async throws -> String {
+        if let cached = cachedToken, cached.apiKey == apiKey, cached.expires > Date() {
+            return cached.value
+        }
+        var components = URLComponents(string: "https://aip.baidubce.com/oauth/2.0/token")!
+        components.queryItems = [
+            URLQueryItem(name: "grant_type", value: "client_credentials"),
+            URLQueryItem(name: "client_id", value: apiKey),
+            URLQueryItem(name: "client_secret", value: secretKey)
+        ]
+        var request = URLRequest(url: components.url!)
+        request.timeoutInterval = 20
+        let (data, _) = try await URLSession.shared.data(for: request)
+        guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            throw BaiduTTSError(message: "获取百度 token 失败，请检查网络")
+        }
+        if let token = json["access_token"] as? String, !token.isEmpty {
+            let expiresIn = (json["expires_in"] as? NSNumber)?.doubleValue ?? 2592000
+            cachedToken = (token, Date().addingTimeInterval(max(60, expiresIn - 3600)), apiKey)
+            return token
+        }
+        let desc = (json["error_description"] as? String) ?? (json["error"] as? String) ?? "未知错误"
+        throw BaiduTTSError(message: "Key 验证失败：\(desc)，请检查 API Key 和 Secret Key")
+    }
+
+    private static func formEncode(_ value: String) -> String {
+        var allowed = CharacterSet.alphanumerics
+        allowed.insert(charactersIn: "-._~")
+        return value.addingPercentEncoding(withAllowedCharacters: allowed) ?? value
+    }
+
+    private static func storeBaiduKey(apiKey: String, secretKey: String) {
+        deleteBaiduKey()
+        let payload = "\(apiKey)\n\(secretKey)"
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: baiduKeychainService,
+            kSecAttrAccount as String: "baidu-tts-key",
+            kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlock,
+            kSecValueData as String: Data(payload.utf8)
+        ]
+        SecItemAdd(query as CFDictionary, nil)
+    }
+
+    private static func loadBaiduKey() -> (api: String, secret: String)? {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: baiduKeychainService,
+            kSecAttrAccount as String: "baidu-tts-key",
+            kSecReturnData as String: true,
+            kSecMatchLimit as String: kSecMatchLimitOne
+        ]
+        var item: CFTypeRef?
+        guard SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess,
+              let data = item as? Data,
+              let payload = String(data: data, encoding: .utf8) else { return nil }
+        let parts = payload.split(separator: "\n", maxSplits: 1).map(String.init)
+        guard parts.count == 2, !parts[0].isEmpty, !parts[1].isEmpty else { return nil }
+        return (parts[0], parts[1])
+    }
+
+    private static func deleteBaiduKey() {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: baiduKeychainService,
+            kSecAttrAccount as String: "baidu-tts-key"
+        ]
+        SecItemDelete(query as CFDictionary)
     }
 
     /// 按标点优先切分，避免把句子拦腰截断

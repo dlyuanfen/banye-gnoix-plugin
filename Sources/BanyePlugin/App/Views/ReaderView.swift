@@ -949,6 +949,8 @@ struct ReaderView: View {
 
     @State private var newTTSName = ""
     @State private var newTTSTemplate = ""
+    @State private var baiduAPIKeyInput = ""
+    @State private var baiduSecretKeyInput = ""
 
     private var ttsSheet: some View {
         NavigationStack {
@@ -975,7 +977,44 @@ struct ReaderView: View {
                         }
                     }
                 }
-                if tts.selectedSourceId == TTSSource.baidu.id {
+                if tts.selectedSourceId == TTSSource.baiduCustom.id {
+                    Section {
+                        SecureField(tts.hasBaiduKey ? "百度 API Key（已保存，留空不改）" : "百度 API Key",
+                                    text: $baiduAPIKeyInput)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                        SecureField(tts.hasBaiduKey ? "百度 Secret Key（已保存，留空不改）" : "百度 Secret Key",
+                                    text: $baiduSecretKeyInput)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                        HStack(spacing: DS.Spacing.lg) {
+                            Button {
+                                tts.testBaiduVoice(apiKey: baiduAPIKeyInput,
+                                                   secretKey: baiduSecretKeyInput)
+                                baiduAPIKeyInput = ""
+                                baiduSecretKeyInput = ""
+                            } label: {
+                                Label(tts.isTestingBaiduKey ? "测试中…" : "保存并测试发音",
+                                      systemImage: "play.circle")
+                            }
+                            .disabled(tts.isTestingBaiduKey)
+                            if tts.hasBaiduKey {
+                                Button(role: .destructive) { tts.clearBaiduKey() } label: {
+                                    Label("清除Key", systemImage: "trash")
+                                }
+                            }
+                        }
+                        if let status = tts.baiduKeyStatus {
+                            Text(status).font(.footnote).foregroundStyle(.secondary)
+                        }
+                    } header: {
+                        Text("自定义 Key")
+                    } footer: {
+                        Text("在百度智能云语音应用里复制 API Key 和 Secret Key 填进来，保存后用你自己的额度合成。Key 只存在本机，不会进入备份。选好下面的发音人再点测试，就能试听。")
+                    }
+                }
+                if tts.selectedSourceId == TTSSource.baidu.id
+                    || tts.selectedSourceId == TTSSource.baiduCustom.id {
                     Section("发音人") {
                         Picker("发音人", selection: $tts.voicePer) {
                             ForEach(TTSVoice.baiduVoices) { voice in

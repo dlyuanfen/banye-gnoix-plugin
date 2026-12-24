@@ -105,11 +105,12 @@ struct BookshelfView: View {
 
     private var gridContent: some View {
         GeometryReader { geo in
-            // 1.5.23：封面偏大，改四列缩小
-            let spacing: CGFloat = 14
-            let width = (geo.size.width - 32 - spacing * 3) / 4
+            // 1.6.1：一排最多 3 本，封面只比四列时大一点点（上限 96），
+            // 剩余宽度全部分给间距，一排尺寸与间距平均分，不挤在一起
+            let width = min(96, (geo.size.width - 32 - 40) / 3)
+            let spacing = max(20, (geo.size.width - 32 - width * 3) / 2)
             ScrollView {
-                LazyVGrid(columns: Array(repeating: GridItem(.fixed(width), spacing: spacing), count: 4),
+                LazyVGrid(columns: Array(repeating: GridItem(.fixed(width), spacing: spacing), count: 3),
                           spacing: 20) {
                     ForEach(shelf.books) { item in
                         Button { openReading(item.book) } label: {
@@ -165,7 +166,7 @@ struct BookshelfView: View {
                 BookCover(url: item.book.displayCover, width: width, height: width * 1.4,
                           fallbackText: item.book.name)
                 Text(item.progress > 0 ? "已读 \(Int(item.progress * 100))%" : "未读")
-                    .font(.system(size: 11, weight: .medium))
+                    .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(.white)
                     .shadow(color: .black.opacity(0.6), radius: 2)
                     .padding(.leading, 6)
@@ -185,7 +186,7 @@ struct BookshelfView: View {
             .frame(width: width, height: width * 1.4)
             .clipShape(RoundedRectangle(cornerRadius: 10))
             Text(item.book.name)
-                .font(.system(size: 14))
+                .font(.system(size: 15))
                 .foregroundStyle(.primary)
                 .lineLimit(1)
                 .frame(width: width, alignment: .leading)
