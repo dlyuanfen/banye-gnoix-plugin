@@ -187,11 +187,12 @@ struct ReaderView: View {
             let margin = min(44, max(10, pageMargin))
             // 1.5.19：根视图忽略上下安全区后 geometry.safeAreaInsets.top 为 0，
             // 正文会顶进刘海；改从窗口取真实顶部安全区，背景铺顶、正文下移安全区下
-            // 1.5.20：正文在安全区下再下移一行半（行高=字号+行距），分页高度同步扣减
+            // 1.5.22：正文比 1.5.21 上移一行（安全区下半行，原页眉位置），
+            // 多出一行正文；底部页脚位置不动，分页高度同步增加一行
             let clampedFontSize = min(30, max(14, fontSize))
             let clampedLineSpacing = min(20, max(2, lineSpacing))
             let topInset = max(Double(geometry.safeAreaInsets.top), Self.windowTopInset)
-                + (clampedFontSize + clampedLineSpacing) * 1.5
+                + (clampedFontSize + clampedLineSpacing) * 0.5
             // 1.5.21：整体下移一行半后，分页高度取整行会剩不到一行的余量，
             // 底部没铺满；把余量摊到每行行距里（每行只多约1pt），
             // 正文最后一行刚好落到页脚上方，底部无空档
@@ -246,7 +247,7 @@ struct ReaderView: View {
         }
         // 全屏：背景铺满顶部安全区（不再有白色条），页脚紧贴屏幕底部
         .ignoresSafeArea(.container, edges: [.top, .bottom])
-        .statusBarHidden(true)
+        .statusBarHidden(false) // 1.5.22：显示状态栏
         .onAppear {
             UIApplication.shared.isIdleTimerDisabled = keepScreenOn
             sessionStart = Date()
