@@ -152,16 +152,27 @@ final class GitHubBackupManager: ObservableObject {
             var interval = max(device.interval, 1)
             while Date() < deadline {
                 try await Task.sleep(nanoseconds: UInt64(interval) * 1_000_000_000)
-                let (tokenData, tokenStatus) = try await postForm(
+                // 切到浏览器授权时应用进后台，网络请求可能失败/被中断；
+                // 单次失败不终止登录，到期前继续轮询（1.6.2）
+                let tokenData: Data
+                let tokenStatus: Int
+                do {
+                    (tokenData, tokenStatus) = try await postForm(
                     "https://github.com/login/oauth/access_token",
                     params: [
                         "client_id": Self.clientID,
                         "device_code": device.deviceCode,
                         "grant_type": "urn:ietf:params:oauth:grant-type:device_code",
                     ]
-                )
+                    )
+                } catch {
+                    if Self.isCancellation(error) { throw CancellationError() }
+                    statusMessage = "等待授权…（切换应用不会打断登录）"
+                    continue
+                }
                 guard (200..<300).contains(tokenStatus) else {
-                    throw GitHubError.http(status: tokenStatus, data: tokenData, action: "GitHub 登录")
+                    statusMessage = "等待授权…（切换应用不会打断登录）"
+                    continue
                 }
                 let result = try decode(TokenResponse.self, from: tokenData, action: "GitHub 登录")
                 if let accessToken = result.accessToken, !accessToken.isEmpty {

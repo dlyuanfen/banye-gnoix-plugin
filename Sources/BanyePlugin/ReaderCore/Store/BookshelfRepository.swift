@@ -516,6 +516,22 @@ public final class BookshelfRepository: ObservableObject {
         }
     }
 
+    /// 一键还原：清掉本机全部正文/目录/书签文件（书架元数据由 replaceAll 清空）
+    public func clearAllLocalData() {
+        cacheWillClear.send(nil)
+        let dir = cacheDirectory
+        queue.async { [weak self, contentIndex, initialScan] in
+            initialScan.wait()
+            let fm = FileManager.default
+            guard let items = try? fm.contentsOfDirectory(atPath: dir.path) else { return }
+            for name in items where name.hasPrefix("c_") || name.hasPrefix("toc_") || name.hasPrefix("bm_") {
+                try? fm.removeItem(at: dir.appendingPathComponent(name))
+            }
+            contentIndex.withLock { $0.removeAll() }
+            Task { @MainActor [weak self] in self?.objectWillChange.send() }
+        }
+    }
+
     // MARK: - 书签
 
     private func bookmarkURL(for bookUrl: String) -> URL {

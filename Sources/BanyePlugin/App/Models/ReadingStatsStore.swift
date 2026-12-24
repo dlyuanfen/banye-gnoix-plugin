@@ -66,6 +66,12 @@ final class ReadingStatsStore {
         save()
     }
 
+    /// 清空全部阅读统计（一键还原用）
+    func reset() {
+        file = StatsFile()
+        try? FileManager.default.removeItem(at: fileURL)
+    }
+
     /// 今日阅读时长（秒）
     var todaySeconds: Int {
         file.days[Self.dayFormatter.string(from: Date())]?.seconds ?? 0

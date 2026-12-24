@@ -12,6 +12,7 @@ struct SettingsView: View {
     @EnvironmentObject private var downloader: DownloadManager
 
     @AppStorage("reader.themeId") private var themeId = "paper"
+    @AppStorage("reader.darkMode") private var darkMode = "system"
     @AppStorage("reader.fontSize") private var fontSize: Double = 19
     @AppStorage("reader.lineSpacing") private var lineSpacing: Double = 9
     @AppStorage("reader.pageMargin") private var pageMargin: Double = 20
@@ -31,6 +32,7 @@ struct SettingsView: View {
     @ObservedObject private var backgroundStore = ReaderBackgroundStore.shared
     @ObservedObject private var githubBackup = GitHubBackupManager.shared
     @State private var showGitHubRestoreConfirm = false
+    @State private var showResetConfirm = false
     @State private var backgroundPickerItem: PhotosPickerItem?
 
     private var theme: ReadTheme { ReadTheme.theme(for: themeId) }
@@ -45,6 +47,7 @@ struct SettingsView: View {
                 sourceSection
                 backupSection
                 githubBackupSection
+                resetSection
                 aboutSection
             }
             .edgeSwipeBack { dismiss() }
@@ -109,10 +112,18 @@ struct SettingsView: View {
 
     private var readingSection: some View {
         Section("阅读") {
+            Picker("深色模式", selection: $darkMode) {
+                Text("跟随系统").tag("system")
+                Text("浅色").tag("light")
+                Text("深色").tag("dark")
+            }
             Picker("主题", selection: $themeId) {
                 ForEach(ReadTheme.all) { item in
                     Text(item.name).tag(item.id)
                 }
+            }
+            .onChange(of: themeId) { _, newValue in
+                darkMode = (newValue == "night" || newValue == "black") ? "dark" : "light"
             }
             stepperRow(title: "字号", value: $fontSize, range: 14...30, step: 1)
             stepperRow(title: "行距", value: $lineSpacing, range: 2...20, step: 1)
@@ -284,9 +295,19 @@ struct SettingsView: View {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("在浏览器打开 GitHub 授权页，输入下面验证码：")
                         .font(.subheadline)
-                    Text(code)
-                        .font(.title2.monospaced().weight(.semibold))
-                        .textSelection(.enabled)
+                    HStack(spacing: 12) {
+                        Text(code)
+                            .font(.title2.monospaced().weight(.semibold))
+                            .textSelection(.enabled)
+                        Button {
+                            // 复制纯验证码（去掉横杠），粘贴到 GitHub 直接可用
+                            UIPasteboard.general.string = code.replacingOccurrences(of: "-", with: "")
+                            toast = "已复制验证码（无横杠）"
+                        } label: {
+                            Label("复制", systemImage: "doc.on.doc")
+                        }
+                        .buttonStyle(.bordered)
+                    }
                     if let url = githubBackup.pendingVerificationURL {
                         Link(destination: url) {
                             Label("打开 GitHub 授权页", systemImage: "safari")
@@ -330,6 +351,31 @@ struct SettingsView: View {
                         toast = summary
                     }
                 }
+            }
+            Button("取消", role: .cancel) {}
+        }
+    }
+
+    // MARK: - 一键还原
+
+    private var resetSection: some View {
+        Section {
+            Button(role: .destructive) {
+                showResetConfirm = true
+            } label: {
+                Label("一键还原（重置本机）", systemImage: "arrow.counterclockwise")
+            }
+        } header: {
+            Text("重置")
+        } footer: {
+            Text("重置手机里的全部设置、书源、书籍与阅读进度。只清本机，不会删除 GitHub 备份，之后可以从 GitHub 还原回来。")
+        }
+        .confirmationDialog("一键还原将重置本机全部设置、书源和书籍，GitHub 备份不受影响，继续？",
+                            isPresented: $showResetConfirm, titleVisibility: .visible) {
+            Button("重置本机", role: .destructive) {
+                BackupManager.resetLocal(shelf: shelf, sourceRepo: sourceRepo)
+                cacheBytes = 0
+                toast = "已重置本机，GitHub 备份还在"
             }
             Button("取消", role: .cancel) {}
         }

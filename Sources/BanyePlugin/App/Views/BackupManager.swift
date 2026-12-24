@@ -57,7 +57,7 @@ enum BackupValue: Codable {
 enum BackupManager {
     /// 备份的设置键：阅读排版/主题/翻页/过滤、启动、发现、搜索历史、听书
     static let defaultKeys = [
-        "reader.themeId", "reader.fontSize", "reader.lineSpacing", "reader.pageMargin",
+        "reader.themeId", "reader.darkMode", "reader.fontSize", "reader.lineSpacing", "reader.pageMargin",
         "reader.keepScreenOn", "reader.fontName", "reader.dim", "reader.pageTurnMode",
         "reader.filterEnabled", "reader.filterWords", "reader.immersive",
         "reader.keepScreenMode", "reader.homeIndicator", "reader.statusBarMode",
@@ -109,6 +109,21 @@ enum BackupManager {
         encoder.outputFormatting = [.prettyPrinted, .withoutEscapingSlashes]
         encoder.dateEncodingStrategy = .iso8601
         return try? encoder.encode(backup)
+    }
+
+    /// 一键还原（重置本机）：清掉本机全部设置、书源、书籍、进度、目录、
+    /// 书签、缓存、背景图、阅读统计与听书设置。只动手机端，
+    /// 不删除 GitHub 备份，也不退出 GitHub 登录，之后可从 GitHub 还原（1.6.2）。
+    static func resetLocal(shelf: BookshelfRepository, sourceRepo: BookSourceRepository) {
+        let defaults = UserDefaults.standard
+        for key in defaultKeys { defaults.removeObject(forKey: key) }
+        sourceRepo.replaceAll([])
+        shelf.replaceAll(books: [], chapters: [:], bookmarks: [:])
+        shelf.clearAllLocalData()
+        shelf.flush()
+        ReaderBackgroundStore.shared.clear()
+        ReadingStatsStore.shared.reset()
+        BanyeTTS.shared.reloadFromDefaults()
     }
 
     /// 导入备份：整体覆盖当前设置/书源/书架，返回摘要或 nil（格式不对）

@@ -127,8 +127,11 @@ struct ReaderView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var systemColorScheme
 
     @AppStorage("reader.themeId") private var themeId = "paper"
+    /// 深色模式：system 跟随系统 / light 单独浅色 / dark 单独深色（1.6.2）
+    @AppStorage("reader.darkMode") private var darkMode = "system"
     @AppStorage("reader.fontSize") private var fontSize: Double = 19
     @AppStorage("reader.lineSpacing") private var lineSpacing: Double = 9
     @AppStorage("reader.pageMargin") private var pageMargin: Double = 20
@@ -166,6 +169,7 @@ struct ReaderView: View {
     @AppStorage("reader.layoutPreset") private var layoutPreset = "custom"
     @State private var autoTurning = false
     @State private var showPageTurn = false
+    @State private var showCustomFontSize = false
     /// 听书跟随翻页：程序续章/按页续读时抑制 onChange 重启，避免打断
     @State private var ttsFollowSuppressUntil = Date.distantPast
     private var effectiveKeepScreenOn: Bool {
@@ -208,7 +212,15 @@ struct ReaderView: View {
         visitedChapters.removeAll()
     }
 
-    private var theme: ReadTheme { ReadTheme.theme(for: themeId) }
+    private var isDarkEffective: Bool {
+        darkMode == "dark" || (darkMode == "system" && systemColorScheme == .dark)
+    }
+    private var theme: ReadTheme {
+        if isDarkEffective {
+            return ReadTheme.theme(for: themeId == "black" ? "black" : "night")
+        }
+        return ReadTheme.theme(for: (themeId == "night" || themeId == "black") ? "paper" : themeId)
+    }
 
     /// 简繁转换（系统 CFStringTransform）：默认不转，简体/繁体即时作用于正文显示
     private func converted(_ text: String) -> String {
@@ -351,14 +363,14 @@ struct ReaderView: View {
             }
         }
         .onChange(of: reader.pagination.map(ObjectIdentifier.init)) { _, _ in resetDrag() }
-        .sheet(isPresented: $showSettings) { settingsSheet.presentationDetents([.medium, .large]).presentationDragIndicator(.visible) }
+        .sheet(isPresented: $showSettings) { settingsSheet.presentationDetents([.height(showCustomFontSize ? 480 : 375), .large]).presentationDragIndicator(.visible) }
         .fullScreenCover(isPresented: $showBookDetail) {
             BookDetailView(book: book)
                 .environmentObject(BookSourceRepository.shared)
                 .environmentObject(BookshelfRepository.shared)
                 .environmentObject(DownloadManager.shared)
         }
-        .sheet(isPresented: $showTTS) { ttsSheet.presentationDetents([.medium, .large]).presentationDragIndicator(.visible) }
+        .sheet(isPresented: $showTTS) { ttsSheet.presentationDetents([.height(540), .large]).presentationDragIndicator(.visible) }
         .sheet(isPresented: $showPageTurn) { pageTurnSheet.presentationDetents([.medium, .large]).presentationDragIndicator(.visible) }
         .sheet(isPresented: $showCatalog) { catalogSheet.presentationDetents([.large]).presentationDragIndicator(.visible) }
         .sheet(isPresented: $showBookmarks) { bookmarksSheet.presentationDetents([.large]).presentationDragIndicator(.visible) }
@@ -393,6 +405,7 @@ struct ReaderView: View {
                 animatedTurn(1, screenWidth: UIScreen.main.bounds.width)
             }
         }
+        .preferredColorScheme(darkMode == "dark" ? .dark : (darkMode == "light" ? .light : nil))
         .toast($reader.message)
     }
 
@@ -603,6 +616,15 @@ struct ReaderView: View {
         return converted(adj.text(at: relative > 0 ? 0 : adj.ranges.count - 1))
     }
 
+    /// 相邻页章节名：同章页用本章名，只有跨章页才用相邻章名，
+    /// 否则同章翻页时前后页顶着别的章节名一起滑进来，闪烁重影（1.6.2 修）
+    private func adjacentTitle(pages: TextPagination, pageNumber: Int, relative: Int) -> String {
+        if pages.ranges.indices.contains(pageNumber + relative) {
+            return chapters[safe: currentIndex]?.title ?? "正文"
+        }
+        return chapters[safe: currentIndex + relative]?.title ?? ""
+    }
+
     private func adjacentFooterText(pages: TextPagination, pageNumber: Int, relative: Int) -> String {
         if pages.ranges.indices.contains(pageNumber + relative) {
             return footerRightText(pages: pages, relative: relative)
@@ -624,7 +646,7 @@ struct ReaderView: View {
         let visual = ZStack {
             ForEach(-1...1, id: \.self) { relative in
                 ReaderPageSheet(
-                    title: chapters[safe: currentIndex + relative]?.title ?? "正文",
+                    title: adjacentTitle(pages: pages, pageNumber: pageNumber, relative: relative),
                     footerRight: adjacentFooterText(pages: pages, pageNumber: pageNumber, relative: relative),
                     bodyText: adjacentBodyText(pages: pages, pageNumber: pageNumber, relative: relative),
                     margin: margin, contentWidth: layout.width, contentHeight: layout.height,
@@ -690,6 +712,12 @@ struct ReaderView: View {
     /// 覆盖/仿真时盖入页在最上层，旧页被完全遮住不透出重影
     private func pageZIndex(relative: Int, offset: Double) -> Double {
         if pageTurnMode == "fade" {
+            if offset < 0 { return relative == 1 ? 2 : (relative == 0 ? 1 : 0) }
+            if offset > 0 { return relative == -1 ? 2 : (relative == 0 ? 1 : 0) }
+            return relative == 0 ? 1 : 0
+        }
+        if pageTurnMode == "slide" {
+            // 滑入页压在当前页上，避免当前页盖住滑入页的章节名造成重影
             if offset < 0 { return relative == 1 ? 2 : (relative == 0 ? 1 : 0) }
             if offset > 0 { return relative == -1 ? 2 : (relative == 0 ? 1 : 0) }
             return relative == 0 ? 1 : 0
@@ -842,12 +870,12 @@ struct ReaderView: View {
             // 1.6.0 夜间按钮移到顶栏书名旁（源阅读位置），看书时随菜单隐藏
             Button {
                 var tx = Transaction(); tx.animation = nil
-                withTransaction(tx) { themeId = themeId == "night" ? "paper" : "night" }
+                withTransaction(tx) { darkMode = isDarkEffective ? "light" : "dark" }
             } label: {
-                Image(systemName: themeId == "night" ? "sun.max.fill" : "moon.fill")
+                Image(systemName: isDarkEffective ? "sun.max.fill" : "moon.fill")
                     .font(.system(size: 17))
-                    .foregroundStyle(themeId == "night" ? Color.orange : Color.indigo)
-            }.accessibilityLabel(themeId == "night" ? "日间模式" : "夜间模式")
+                    .foregroundStyle(isDarkEffective ? Color.orange : Color.indigo)
+            }.accessibilityLabel(isDarkEffective ? "日间模式" : "夜间模式")
             Spacer()
             Button { showSourceSwitch = true } label: {
                 Text("换源").font(.subheadline.weight(.medium))
@@ -955,6 +983,25 @@ struct ReaderView: View {
     private var ttsSheet: some View {
         NavigationStack {
             Form {
+                Section {
+                    HStack(spacing: DS.Spacing.lg) {
+                        Button {
+                            if tts.isSpeaking {
+                                tts.togglePause()
+                            } else {
+                                startTTSFromCurrentPage()
+                            }
+                        } label: {
+                            Label(tts.isSpeaking ? (tts.isPaused ? "继续" : "暂停") : "开始听书",
+                                  systemImage: tts.isSpeaking && !tts.isPaused ? "pause.fill" : "play.fill")
+                        }
+                        if tts.isSpeaking {
+                            Button(role: .destructive) { tts.stop() } label: {
+                                Label("停止", systemImage: "stop.fill")
+                            }
+                        }
+                    }
+                }
                 Section("听书源") {
                     ForEach(tts.allSources) { source in
                         Button {
@@ -1033,25 +1080,6 @@ struct ReaderView: View {
                     .pickerStyle(.segmented)
                 }
                 Section {
-                    HStack(spacing: DS.Spacing.lg) {
-                        Button {
-                            if tts.isSpeaking {
-                                tts.togglePause()
-                            } else {
-                                startTTSFromCurrentPage()
-                            }
-                        } label: {
-                            Label(tts.isSpeaking ? (tts.isPaused ? "继续" : "暂停") : "开始听书",
-                                  systemImage: tts.isSpeaking && !tts.isPaused ? "pause.fill" : "play.fill")
-                        }
-                        if tts.isSpeaking {
-                            Button(role: .destructive) { tts.stop() } label: {
-                                Label("停止", systemImage: "stop.fill")
-                            }
-                        }
-                    }
-                }
-                Section {
                     TextField("名称（如：我的听书源）", text: $newTTSName)
                     TextField("链接模板，含 {{speakText}}", text: $newTTSTemplate, axis: .vertical)
                         .lineLimit(2...4)
@@ -1068,10 +1096,11 @@ struct ReaderView: View {
                     Text("粘贴链接模板：{{speakText}} 为正文，{{speakSpeed}} 为语速档位，{{per}} 为百度发音人编号。例如百度：https://tts.baidu.com/text2audio?per={{per}}&spd={{speakSpeed}}&tex={{speakText}}")
                 }
             }
-            .navigationTitle("听书")
+            .navigationTitle("")
             .navigationBarTitleDisplayMode(.inline)
+            .toolbar(.hidden, for: .navigationBar)
         }
-        .presentationDetents([.medium, .large])
+        .presentationDetents([.height(540), .large])
     }
 
     /// 从当前阅读页开始听：取当前页起始偏移到本章末尾，
@@ -1146,11 +1175,26 @@ struct ReaderView: View {
                     presetButton("紧凑型", "compact")
                     presetButton("中号型", "medium")
                 }
+                if showCustomFontSize {
+                    // 点「自定义」向下弹出字号，改动正文即时生效（1.6.2）
+                    HStack(spacing: 12) {
+                        Text("字号").font(.subheadline)
+                        Button { fontSize = max(14, fontSize - 1) } label: {
+                            Image(systemName: "minus.circle").font(.title3)
+                        }.buttonStyle(.plain)
+                        Slider(value: $fontSize, in: 14...30, step: 1).tint(DS.accent)
+                        Button { fontSize = min(30, fontSize + 1) } label: {
+                            Image(systemName: "plus.circle").font(.title3)
+                        }.buttonStyle(.plain)
+                        Text("\(Int(fontSize))").monospacedDigit().frame(minWidth: 26)
+                    }
+                    .transition(.opacity.combined(with: .move(edge: .top)))
+                }
                 // 背景色
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 10) {
                         ForEach(ReadTheme.all.filter { $0.id != "night" && $0.id != "black" }) { item in
-                            Button { themeId = item.id } label: {
+                            Button { themeId = item.id; darkMode = "light" } label: {
                                 Text(item.name)
                                     .font(.caption)
                                     .padding(.horizontal, 12).padding(.vertical, 7)
@@ -1174,7 +1218,7 @@ struct ReaderView: View {
                 .pickerStyle(.segmented)
                 HStack(spacing: 10) {
                     Button {
-                        themeId = themeId == "green" ? "paper" : "green"
+                        themeId = themeId == "green" ? "paper" : "green"; darkMode = "light"
                     } label: {
                         Text("护眼模式").frame(maxWidth: .infinity).padding(.vertical, 10)
                             .background(themeId == "green" ? DS.accent.opacity(0.18) : Color.black.opacity(0.05),
@@ -1202,10 +1246,10 @@ struct ReaderView: View {
                         .tint(DS.accent)
                     Image(systemName: "sun.max").foregroundStyle(.secondary)
                 }
-                Spacer(minLength: 0)
             }
             .padding(.horizontal, 16)
             .padding(.top, 18)
+            .padding(.bottom, 16)
             .navigationTitle("阅读设置")
             .navigationBarTitleDisplayMode(.inline)
         }
@@ -1215,9 +1259,10 @@ struct ReaderView: View {
         Button {
             layoutPreset = id
             switch id {
-            case "compact": fontSize = 17; lineSpacing = 6; pageMargin = 16
-            case "medium": fontSize = 19; lineSpacing = 9; pageMargin = 20
-            default: break
+            case "compact": fontSize = 17; lineSpacing = 6; pageMargin = 16; showCustomFontSize = false
+            case "medium": fontSize = 19; lineSpacing = 9; pageMargin = 20; showCustomFontSize = false
+            default:
+                withAnimation(.easeInOut(duration: 0.2)) { showCustomFontSize.toggle() }
             }
         } label: {
             Text(title)
@@ -1301,6 +1346,11 @@ struct ReaderView: View {
     private var detailedSettingsForm: some View {
             Form {
                 Section("界面控制") {
+                    Picker("深色模式", selection: $darkMode) {
+                        Text("跟随系统").tag("system")
+                        Text("浅色").tag("light")
+                        Text("深色").tag("dark")
+                    }
                     Picker("屏幕常亮", selection: $keepScreenMode) {
                         Text("跟随系统").tag("system")
                         Text("常亮").tag("always")
@@ -1387,6 +1437,7 @@ struct ReaderView: View {
                             ForEach(ReadTheme.all) { item in
                                 Button {
                                     themeId = item.id
+                                    darkMode = (item.id == "night" || item.id == "black") ? "dark" : "light"
                                 } label: {
                                     VStack(spacing: DS.Spacing.xs) {
                                         RoundedRectangle(cornerRadius: DS.Radius.md)
