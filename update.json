@@ -1,10 +1,10 @@
 {
   "id": "banye",
   "name": "阅读",
-  "version": "1.5.22",
+  "version": "1.5.23",
   "apiVersion": 1,
-  "downloadURL": "https://github.com/dlyuanfen/yuedu/releases/download/v1.5.22/banye.gnoixplugin",
-  "sha256": "cd8c3eccbe4be1f57334d129425ef65129a78576183ab751f9777789b3efcde5",
-  "size": 4579038,
-  "changelog": "正文上移一行、底部铺满不动、显示状态栏、无页眉；含自定义背景、长按选字、页脚小电池+时间+全书进度、跨章预载。"
+  "downloadURL": "https://github.com/dlyuanfen/yuedu/releases/download/v1.5.23/banye.gnoixplugin",
+  "sha256": "dbdf361602f46856be97e48a2fcdcddc157d3e188f1207b923aa625e6f984772",
+  "size": 4581725,
+  "changelog": "左上角章节小灰字（正文不动）、书架封面四列缩小、新图标；含正文上移一行、底部铺满、显示状态栏。"
 }
