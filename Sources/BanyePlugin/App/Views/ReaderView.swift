@@ -81,7 +81,7 @@ private struct ReaderPageSheet: View, Equatable {
                 }
                 .font(.caption2).monospacedDigit()
                 .foregroundStyle(textColor.opacity(0.6)).frame(height: 14)
-                // 1.5.6：页脚左右向中间内缩，避免贴边被圆角/遮盖
+                // 1.5.7：页脚左右向中间内缩，避免贴边被圆角/遮盖
                 .padding(.horizontal, margin + 12)
             }
         }
@@ -439,7 +439,7 @@ struct ReaderView: View {
 
     private func pageFooter(pageText: String, margin: Double) -> some View {
         HStack {
-            Text("\(currentIndex + 1) / \(chapters.count) · v1.5.6")
+            Text("\(currentIndex + 1) / \(chapters.count) · v1.5.7")
             Spacer()
             Text(pageText)
             ReaderBattery()
@@ -472,7 +472,7 @@ struct ReaderView: View {
             ForEach(-1...1, id: \.self) { relative in
                 ReaderPageSheet(
                     title: chapters[safe: currentIndex]?.title ?? "正文",
-                    footerLeft: "\(currentIndex + 1) / \(chapters.count) · v1.5.6",
+                    footerLeft: "\(currentIndex + 1) / \(chapters.count) · v1.5.7",
                     pageText: "\(min(max(pageNumber + relative + 1, 1), pages.ranges.count)) / \(pages.ranges.count) 页",
                     bodyText: pages.ranges.indices.contains(pageNumber + relative)
                         ? (pages.text.isEmpty ? "本章暂无正文（源站返回占位图），请换源" : pages.text(at: pageNumber + relative))

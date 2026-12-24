@@ -72,11 +72,11 @@ public final class TextPagination: @unchecked Sendable {
         self.layout = layout
         let paragraph = NSMutableParagraphStyle()
         paragraph.lineSpacing = layout.lineSpacing
-        // 1.5.6：CoreText 默认行高（宋体约 1.47em）远大于 SwiftUI Text 实际行高
-        // （约字号+行距），不锁定行高每页少排约 4 行、底部大片空白。
-        // 锁定 min/max 行高与渲染一致，正文铺满整页。
-        paragraph.minimumLineHeight = layout.fontSize + layout.lineSpacing
-        paragraph.maximumLineHeight = layout.fontSize + layout.lineSpacing
+        // 1.5.7：1.5.6 把 min/max 行高锁成「字号+行距」，但 CoreText 还会在此之上
+        // 再加 lineSpacing，实际行高=字号+2×行距，每页少排约 3 行、底部仍空。
+        // 改锁为字号本身，lineSpacing 只加一次，与 SwiftUI Text 渲染行高对齐铺满。
+        paragraph.minimumLineHeight = layout.fontSize
+        paragraph.maximumLineHeight = layout.fontSize
         paragraph.paragraphSpacing = 0
         paragraph.lineBreakMode = .byWordWrapping
         let attributed = NSMutableAttributedString(string: self.text, attributes: [
