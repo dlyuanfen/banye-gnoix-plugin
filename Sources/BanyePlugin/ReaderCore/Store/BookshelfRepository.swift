@@ -291,6 +291,21 @@ public final class BookshelfRepository: ObservableObject {
         save()
     }
 
+    /// 更新检测结果：同步最新章节数与目录；章节变多且超过已见数时
+    /// hasUpdate 为真，书架封面右下角显示红点（1.6.3）。
+    /// 首次检测（lastKnown 为 0）只建立基线，不误报红点。
+    public func applyUpdateCheck(bookUrl: String, chapters: [BookChapter]) {
+        guard !chapters.isEmpty,
+              let index = books.firstIndex(where: { $0.book.bookUrl == bookUrl }) else { return }
+        if books[index].lastKnownChapterCount == 0 {
+            books[index].lastKnownChapterCount = chapters.count
+        }
+        books[index].book.totalChapterNum = chapters.count
+        books[index].book.lastCheckTime = Date().timeIntervalSince1970
+        saveChapters(chapters, for: bookUrl)
+        save()
+    }
+
     /// 标记已读到最新（清除更新红点）
     public func markUpdateSeen(bookUrl: String) {
         guard let index = books.firstIndex(where: { $0.book.bookUrl == bookUrl }) else { return }

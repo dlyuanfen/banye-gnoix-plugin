@@ -168,6 +168,9 @@ struct ReaderView: View {
     @AppStorage("reader.ttsMode") private var ttsMode = "chapter" // chapter/page
     @AppStorage("reader.layoutPreset") private var layoutPreset = "custom"
     @State private var autoTurning = false
+    @State private var showAutoScrollPopup = false
+    /// 横屏自动滚屏倒计时进度 0~1，驱动透明细线从上滑到下（1.6.3）
+    @State private var autoScrollProgress: Double = 0
     @State private var showPageTurn = false
     @State private var showCustomFontSize = false
     /// 听书跟随翻页：程序续章/按页续读时抑制 onChange 重启，避免打断
@@ -312,6 +315,17 @@ struct ReaderView: View {
                 }
                 if showCopyActions { selectTextOverlay(margin: margin) }
                 controlOverlay
+                // 1.6.3 横屏自动滚屏：一条细细的透明线从上滑到下，滑到底翻页；
+                // 竖屏/滚动模式不显示，不影响阅读观感
+                if autoTurning && !scrollMode && geometry.size.width > geometry.size.height {
+                    Rectangle()
+                        .fill(theme.text.opacity(0.16))
+                        .frame(width: geometry.size.width, height: 1.5)
+                        .position(x: geometry.size.width / 2,
+                                  y: CGFloat(autoScrollProgress) * geometry.size.height)
+                        .allowsHitTesting(false)
+                }
+                if showAutoScrollPopup { autoScrollPopup }
             }
             .background {
                 TwoFingerDoubleTap(enabled: autoScrollGesture && !scrollMode) {
@@ -398,12 +412,23 @@ struct ReaderView: View {
         .onChange(of: reader.pageIndex) { _, _ in followTTSIfNeeded() }
         .onChange(of: currentIndex) { _, _ in followTTSIfNeeded() }
         .task(id: autoTurning) {
-            guard autoTurning else { return }
+            guard autoTurning else { autoScrollProgress = 0; return }
+            var elapsed: Double = 0
             while !Task.isCancelled && autoTurning {
-                try? await Task.sleep(nanoseconds: UInt64(max(2, autoScrollSeconds)) * 1_000_000_000)
-                guard autoTurning, !showControls, !scrollMode else { continue }
-                animatedTurn(1, screenWidth: UIScreen.main.bounds.width)
+                try? await Task.sleep(nanoseconds: 50_000_000)
+                guard autoTurning else { break }
+                // 菜单打开/滚动模式时暂停计时，透明线也停住
+                guard !showControls, !showAutoScrollPopup, !scrollMode, scenePhase == .active else { continue }
+                elapsed += 0.05
+                let total = max(2, autoScrollSeconds)
+                autoScrollProgress = min(1, elapsed / total)
+                if elapsed >= total {
+                    elapsed = 0
+                    autoScrollProgress = 0
+                    animatedTurn(1, screenWidth: UIScreen.main.bounds.width)
+                }
             }
+            autoScrollProgress = 0
         }
         .preferredColorScheme(darkMode == "dark" ? .dark : (darkMode == "light" ? .light : nil))
         .toast($reader.message)
@@ -867,15 +892,17 @@ struct ReaderView: View {
                     Text(book.name).font(.headline).lineLimit(1)
                 }
             }.accessibilityLabel("退出阅读")
-            // 1.6.0 夜间按钮移到顶栏书名旁（源阅读位置），看书时随菜单隐藏
+            // 1.6.3 顶栏书名旁改为自动滚屏按钮（夜间模式移到底栏）；
+            // 点开弹一个非常小的小窗调速度，点开始小窗缩放回去
             Button {
-                var tx = Transaction(); tx.animation = nil
-                withTransaction(tx) { darkMode = isDarkEffective ? "light" : "dark" }
+                withAnimation(.spring(response: 0.32, dampingFraction: 0.78)) {
+                    showAutoScrollPopup.toggle()
+                }
             } label: {
-                Image(systemName: isDarkEffective ? "sun.max.fill" : "moon.fill")
-                    .font(.system(size: 17))
-                    .foregroundStyle(isDarkEffective ? Color.orange : Color.indigo)
-            }.accessibilityLabel(isDarkEffective ? "日间模式" : "夜间模式")
+                Image(systemName: autoTurning ? "arrow.down.circle.fill" : "arrow.down.circle")
+                    .font(.system(size: 19))
+                    .foregroundStyle(autoTurning ? DS.accent : Color.black.opacity(0.75))
+            }.accessibilityLabel("自动滚屏")
             Spacer()
             Button { showSourceSwitch = true } label: {
                 Text("换源").font(.subheadline.weight(.medium))
@@ -949,6 +976,12 @@ struct ReaderView: View {
                     showTTS = true
                 }
                 bottomBarButton("翻页", "rectangle.on.rectangle") { showPageTurn = true }
+                // 1.6.3 底栏五个：目录/听书/翻页/夜间/设置
+                bottomBarButton(isDarkEffective ? "日间" : "夜间",
+                                isDarkEffective ? "sun.max.fill" : "moon.fill") {
+                    var tx = Transaction(); tx.animation = nil
+                    withTransaction(tx) { darkMode = isDarkEffective ? "light" : "dark" }
+                }
                 bottomBarButton("设置", "textformat.size") { showSettings = true }
             }
         }
@@ -1194,7 +1227,7 @@ struct ReaderView: View {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 10) {
                         ForEach(ReadTheme.all.filter { $0.id != "night" && $0.id != "black" }) { item in
-                            Button { themeId = item.id; darkMode = "light" } label: {
+                            Button { themeId = item.id; darkMode = "light"; backgroundStore.clear() } label: {
                                 Text(item.name)
                                     .font(.caption)
                                     .padding(.horizontal, 12).padding(.vertical, 7)
@@ -1206,6 +1239,22 @@ struct ReaderView: View {
                             }
                             .buttonStyle(.plain)
                         }
+                        // 1.6.3 背景滑动到最后加自定义背景，点选自己照片
+                        PhotosPicker(selection: $backgroundPickerItem, matching: .images) {
+                            HStack(spacing: 4) {
+                                Image(systemName: "photo").font(.caption2)
+                                Text(backgroundStore.hasImage ? "自定义背景 ✓" : "自定义背景")
+                            }
+                            .font(.caption)
+                            .padding(.horizontal, 12).padding(.vertical, 7)
+                            .background(Color.black.opacity(0.05), in: Capsule())
+                            .foregroundStyle(.primary)
+                            .overlay(Capsule().strokeBorder(
+                                backgroundStore.hasImage ? DS.accent : Color.black.opacity(0.25),
+                                style: StrokeStyle(lineWidth: backgroundStore.hasImage ? 2 : 1,
+                                                   dash: backgroundStore.hasImage ? [] : [4, 3])))
+                        }
+                        .buttonStyle(.plain)
                     }
                     .padding(.vertical, 2)
                 }
@@ -1252,7 +1301,72 @@ struct ReaderView: View {
             .padding(.bottom, 16)
             .navigationTitle("阅读设置")
             .navigationBarTitleDisplayMode(.inline)
+            .onChange(of: backgroundPickerItem) { _, item in
+                guard let item else { return }
+                Task { @MainActor in
+                    if let data = try? await item.loadTransferable(type: Data.self) {
+                        backgroundStore.save(data)
+                    }
+                    backgroundPickerItem = nil
+                }
+            }
         }
+    }
+
+    /// 自动滚屏小窗：非常小的弹出窗调速度，点开始缩放回去（1.6.3，带弹出缩放动画）
+    private var autoScrollPopup: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("自动滚屏").font(.subheadline.weight(.semibold))
+                Spacer()
+                Button {
+                    withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) {
+                        showAutoScrollPopup = false
+                    }
+                } label: {
+                    Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                }.buttonStyle(.plain)
+            }
+            HStack(spacing: 8) {
+                Text("慢").font(.caption).foregroundStyle(.secondary)
+                Slider(value: Binding(
+                    get: { 32 - autoScrollSeconds },
+                    set: { autoScrollSeconds = min(30, max(2, 32 - $0)) }
+                ), in: 2...30, step: 1).tint(DS.accent)
+                Text("快").font(.caption).foregroundStyle(.secondary)
+            }
+            Text("每页 \(Int(autoScrollSeconds)) 秒").font(.caption).foregroundStyle(.secondary)
+            Button {
+                if autoTurning {
+                    autoTurning = false
+                    reader.message = "自动滚屏已关闭"
+                } else {
+                    if !scrollMode { pageTurnMode = autoScrollAnimation }
+                    autoTurning = true
+                    reader.message = "自动滚屏已开启"
+                }
+                withAnimation(.spring(response: 0.32, dampingFraction: 0.78)) {
+                    showAutoScrollPopup = false
+                    showControls = false
+                }
+            } label: {
+                Label(autoTurning ? "停止" : "开始",
+                      systemImage: autoTurning ? "stop.fill" : "play.fill")
+                    .font(.subheadline.weight(.semibold))
+                    .frame(maxWidth: .infinity).padding(.vertical, 8)
+                    .background(DS.accent, in: RoundedRectangle(cornerRadius: 8))
+                    .foregroundStyle(.white)
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(14)
+        .frame(width: 230)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
+        .shadow(color: .black.opacity(0.18), radius: 14, y: 4)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .padding(.leading, 16)
+        .padding(.top, 118)
+        .transition(.scale(scale: 0.55, anchor: .topLeading).combined(with: .opacity))
     }
 
     private func presetButton(_ title: String, _ id: String) -> some View {

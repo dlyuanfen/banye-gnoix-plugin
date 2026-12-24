@@ -15,6 +15,9 @@ struct BookshelfView: View {
     @State private var isOpening = false
     @State private var toast: String?
     @State private var showImporter = false
+    /// 书籍更新检测：上次检测时间，1 小时检测一次（1.6.3）
+    @AppStorage("shelf.lastUpdateCheck") private var lastUpdateCheck: Double = 0
+    @State private var checkingUpdates = false
     @State private var isImporting = false
 
     var body: some View {
@@ -65,6 +68,16 @@ struct BookshelfView: View {
             }
             .toast($toast)
             .onChange(of: chrome.importRequest) { _, _ in showImporter = true }
+            .task {
+                // 打开书架先看是否到期，之后应用打开期间每分钟醒一次，
+                // 到 1 小时就检测一轮有无新章节
+                while !Task.isCancelled {
+                    if Date().timeIntervalSince1970 - lastUpdateCheck >= 3600 {
+                        await checkBookUpdates()
+                    }
+                    try? await Task.sleep(nanoseconds: 60_000_000_000)
+                }
+            }
         }
     }
 
@@ -172,13 +185,14 @@ struct BookshelfView: View {
                     .padding(.leading, 6)
                     .padding(.bottom, 5)
                 if item.hasUpdate {
+                    // 1.6.3 更新红点在封面右下角
                     VStack {
+                        Spacer()
                         HStack {
                             Spacer()
                             Circle().fill(Color.red).frame(width: 10, height: 10)
                                 .overlay(Circle().strokeBorder(.white, lineWidth: 1.5))
                         }
-                        Spacer()
                     }
                     .padding(6)
                 }
@@ -205,6 +219,41 @@ struct BookshelfView: View {
             withAnimation { shelf.remove(item.book.bookUrl) }
             toast = "已从书架移除"
         } label: { Label("移出书架", systemImage: "trash") }
+    }
+
+    /// 书籍更新检测：逐本拉最新目录比章节数，有新章节的书封面右下角红点。
+    /// 本地书/找不到书源的跳过；单本失败不影响其他书。
+    private func checkBookUpdates() async {
+        guard !checkingUpdates, !shelf.books.isEmpty else { return }
+        checkingUpdates = true
+        defer { checkingUpdates = false }
+        lastUpdateCheck = Date().timeIntervalSince1970
+        let targets: [(Book, BookSource)] = shelf.books.compactMap { item in
+            guard item.book.canUpdate,
+                  let source = sourceRepo.source(for: item.book.origin) else { return nil }
+            return (item.book, source)
+        }
+        guard !targets.isEmpty else { return }
+        // 每批 4 本并发，避免书多时串行太久、也避免一口气打爆书源
+        var index = 0
+        while index < targets.count {
+            let batch = Array(targets[index..<min(index + 4, targets.count)])
+            index += batch.count
+            await withTaskGroup(of: (String, [BookChapter])?.self) { group in
+                for (book, source) in batch {
+                    group.addTask {
+                        guard let chapters = try? await WebBook.chapterList(source: source, book: book),
+                              !chapters.isEmpty else { return nil }
+                        return (book.bookUrl, chapters)
+                    }
+                }
+                for await result in group {
+                    if let (bookUrl, chapters) = result {
+                        shelf.applyUpdateCheck(bookUrl: bookUrl, chapters: chapters)
+                    }
+                }
+            }
+        }
     }
 
     /// 书架点书直接进阅读（续上次进度），详情从阅读页右上角菜单进。
