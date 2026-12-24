@@ -86,7 +86,7 @@ public final class BookshelfRepository: ObservableObject {
         let root = directory ?? AppPaths.documents
         self.fileURL = root.appendingPathComponent(fileName)
         // 缓存版本失效：旧版缓存的章节含防盗链图片，换目录强制重拉，旧目录后台删除
-        self.cacheDirectory = root.appendingPathComponent("content-v2", isDirectory: true)
+        self.cacheDirectory = root.appendingPathComponent("content-v3", isDirectory: true)
         let legacyCache = root.appendingPathComponent("content", isDirectory: true)
         DispatchQueue.global(qos: .utility).async {
             try? FileManager.default.removeItem(at: legacyCache)

@@ -380,7 +380,7 @@ struct ReaderView: View {
 
     private func pageFooter(pageText: String, margin: Double) -> some View {
         HStack {
-            Text("\(currentIndex + 1) / \(chapters.count)")
+            Text("\(currentIndex + 1) / \(chapters.count) · v1.5.3")
             Spacer()
             Text(pageText)
             ReaderBattery()
