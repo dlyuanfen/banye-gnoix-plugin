@@ -216,19 +216,20 @@ struct BookshelfView: View {
             var chapters = shelf.loadChapters(for: book.bookUrl)
             if chapters.isEmpty {
                 guard let source = sourceRepo.source(for: book.origin) else {
-                    toast = "找不到对应书源，且没有本地目录缓存"
+                    // 1.5.26：目录失败也能点进去，详情页提示换源，不只弹提示
+                    selectedBook = detail
                     return
                 }
                 do {
                     detail = try await WebBook.bookInfo(source: source, book: detail)
                     chapters = try await WebBook.chapterList(source: source, book: detail)
                 } catch {
-                    toast = "目录加载失败：\(error.localizedDescription)"
+                    selectedBook = detail
                     return
                 }
             }
             guard let position = shelf.beginReading(book: detail, chapters: chapters) else {
-                toast = "这本书还没有可阅读的章节"
+                selectedBook = detail
                 return
             }
             reading = ShelfReading(book: detail, chapters: chapters,

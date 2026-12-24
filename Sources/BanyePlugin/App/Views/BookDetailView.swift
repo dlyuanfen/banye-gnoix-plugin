@@ -520,7 +520,7 @@ struct BookDetailView: View {
         }
 
         guard let source else {
-            errorMessage = "找不到对应书源，且没有本地目录缓存"
+            errorMessage = "找不到对应书源，请换源"
             return
         }
         errorMessage = nil
@@ -545,7 +545,7 @@ struct BookDetailView: View {
                 shelf.updateChapterCount(bookUrl: detail.bookUrl, count: list.count)
             }
         } catch {
-            errorMessage = "目录加载失败：\(error.localizedDescription)"
+            errorMessage = "目录加载失败，请换源：\(error.localizedDescription)"
         }
         isLoadingToc = false
     }
