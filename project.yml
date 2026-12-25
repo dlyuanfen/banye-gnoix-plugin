@@ -22,8 +22,23 @@ targets:
     dependencies:
       - package: kingfisher
         product: Kingfisher
+    info:
+      path: Resources/GnoixPluginKitInfo.plist
+      properties:
+        CFBundleDevelopmentRegion: en
+        CFBundleExecutable: GnoixPluginKit
+        CFBundleIdentifier: com.dlyuanfen.yuedu.GnoixPluginKit
+        CFBundleInfoDictionaryVersion: "6.0"
+        CFBundleName: GnoixPluginKit
+        CFBundlePackageType: FMWK
+        CFBundleShortVersionString: "1.6.8"
+        CFBundleSupportedPlatforms:
+          - iPhoneOS
+        CFBundleVersion: "2"
+        MinimumOSVersion: "17.0"
     settings:
       base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.dlyuanfen.yuedu.GnoixPluginKit
         BUILD_LIBRARY_FOR_DISTRIBUTION: YES
         SWIFT_VERSION: "5.0"
         IPHONEOS_DEPLOYMENT_TARGET: "17.0"
@@ -32,6 +47,15 @@ targets:
         ONLY_ACTIVE_ARCH: NO
         SKIP_INSTALL: NO
         CODE_SIGNING_ALLOWED: NO
+        INFOPLIST_FILE: Resources/GnoixPluginKitInfo.plist
+        GENERATE_INFOPLIST_FILE: NO
+    postBuildScripts:
+      - name: Assert GnoixPluginKit Info.plist
+        script: |
+          if [ ! -f "$BUILT_PRODUCTS_DIR/GnoixPluginKit.framework/Info.plist" ]; then
+            echo "error: GnoixPluginKit.framework/Info.plist missing; signed IPA would fail to install"
+            exit 1
+          fi
   BanyePlugin:
     type: framework
     platform: iOS
