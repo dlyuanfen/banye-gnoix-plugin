@@ -505,3 +505,22 @@ struct SettingsView: View {
         return "v\(version) (\(build))"
     }
 }
+
+// MARK: - 应用内 Safari（1.6.7 GitHub 授权页）
+
+/// sheet(item:) 需要 Identifiable，URL 本身不是。
+private struct IdentifiableURL: Identifiable {
+    let url: URL
+    var id: String { url.absoluteString }
+}
+
+/// 应用内打开授权页，避免外部跳转触发宿主收起插件页/Form 连带取消登录。
+private struct SafariView: UIViewControllerRepresentable {
+    let url: URL
+
+    func makeUIViewController(context: Context) -> SFSafariViewController {
+        SFSafariViewController(url: url)
+    }
+
+    func updateUIViewController(_ uiViewController: SFSafariViewController, context: Context) {}
+}
