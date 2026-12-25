@@ -1,6 +1,7 @@
 import Foundation
 import Security
 import SwiftUI
+import UIKit
 
 /// GitHub 私有仓库备份管理器。
 ///
@@ -76,8 +77,14 @@ final class GitHubBackupManager: ObservableObject {
     /// 内存中的 token；持久化只走 Keychain，任何情况下不输出到日志。
     private var token: String?
     private var loginTask: Task<Void, Never>?
-    /// 只有用户点「取消登录」/退出才算取消；切后台时系统取消网络请求不算（1.6.4）
+    /// 只有用户在确认弹窗里明确点「取消登录」/退出才算取消（1.6.7）。
+    /// 证据：状态文案「已取消 GitHub 登录」只在 loginCancelledByUser 为真时
+    /// 出现，而该标记此前只有 cancelLogin()/logout() 会置真；牛哥没点取消
+    /// 却出现该文案，说明 Form 里的取消按钮被点授权页连带触发了。
     private var loginCancelledByUser = false
+    /// 登录任务代次：旧任务收尾不能清掉新恢复任务的状态（1.6.7）。
+    private var loginGeneration = 0
+    private var foregroundObserver: NSObjectProtocol?
     private var restoreLoginTask: Task<Void, Never>?
     private var autoCheckTask: Task<Void, Never>?
     /// 上次自动备份尝试时间：失败时避免每分钟重复上传，至少间隔 15 分钟再试。
@@ -90,6 +97,13 @@ final class GitHubBackupManager: ObservableObject {
         let savedInterval = defaults.integer(forKey: Keys.autoIntervalHours)
         autoIntervalHours = Self.autoIntervalOptions.contains(savedInterval) ? savedInterval : 1
 
+        // 轮询由单例持有、与设置页生命周期解耦；回前台自动恢复（1.6.7）
+        foregroundObserver = NotificationCenter.default.addObserver(
+            forName: UIApplication.didBecomeActiveNotification,
+            object: nil, queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in self?.resumePendingLoginIfNeeded() }
+        }
         // 上次登录切到浏览器后应用被回收：验证码未过期就自动恢复轮询（1.6.4）
         if token == nil { resumePendingLoginIfNeeded() }
         // 启动恢复登录态：Keychain 有 token 就先视为已登录，再异步向 /user 校验用户名。
@@ -106,6 +120,10 @@ final class GitHubBackupManager: ObservableObject {
     /// 开始 OAuth 设备码登录：拿到验证码后通过 `pendingUserCode` /
     /// `pendingVerificationURL` 暴露给 UI，同时在后台轮询等待用户授权。
     func startLogin() {
+        if Self.loadPendingLogin() != nil {
+            resumePendingLoginIfNeeded()
+            return
+        }
         guard loginTask == nil else { return }
         guard !isBusy else {
             statusMessage = "正在处理其他操作，请稍候再登录"
@@ -116,33 +134,61 @@ final class GitHubBackupManager: ObservableObject {
             return
         }
         loginCancelledByUser = false
-        loginTask = Task { await self.performLogin() }
+        loginGeneration += 1
+        let generation = loginGeneration
+        loginTask = Task { await self.performLogin(generation: generation) }
     }
 
-    /// 取消进行中的设备码登录轮询。
+    /// 取消进行中的设备码登录轮询。只允许确认弹窗明确调用（1.6.7）。
     func cancelLogin() {
         loginCancelledByUser = true
+        loginGeneration += 1
         Self.clearPendingLogin()
         loginTask?.cancel()
+        loginTask = nil
+        isBusy = false
+        pendingUserCode = nil
+        pendingVerificationURL = nil
+        statusMessage = "已取消 GitHub 登录"
     }
 
-    /// 恢复未完成的设备码登录轮询（切浏览器授权回来/应用被回收后，1.6.4）。
-    func resumePendingLoginIfNeeded() { // 1.6.5：设置页每次出现都恢复未过期授权轮询
-        guard loginTask == nil, Self.loadTokenFromKeychain() == nil else { return }
+    /// 恢复未完成的设备码登录轮询（切浏览器授权回来/应用被回收后）。
+    /// 视图消失、切后台、系统取消任务都不清 pending，未过期就恢复（1.6.7）。
+    func resumePendingLoginIfNeeded() {
+        guard !isLoggedIn, Self.loadTokenFromKeychain() == nil else { return }
+        if let loginTask, !loginTask.isCancelled { return }
+        loginTask = nil
+        guard let pending = Self.loadPendingLogin() else { return }
+        guard pending.expiresAt > Date() else {
+            Self.clearPendingLogin()
+            pendingUserCode = nil
+            pendingVerificationURL = nil
+            statusMessage = "验证码已过期，请重新登录"
+            return
+        }
+        loginCancelledByUser = false
+        loginGeneration += 1
+        let generation = loginGeneration
+        pendingUserCode = pending.userCode
+        pendingVerificationURL = URL(string: pending.uri)
+        statusMessage = "等待授权中，返回后自动继续（验证码：\(pending.userCode)）"
+        loginTask = Task {
+            await self.pollForToken(deviceCode: pending.deviceCode, userCode: pending.userCode,
+                                    verificationURI: pending.uri, deadline: pending.expiresAt,
+                                    interval: 5, generation: generation)
+        }
+    }
+
+    private static func loadPendingLogin()
+        -> (deviceCode: String, userCode: String, uri: String, expiresAt: Date)? {
         let defaults = UserDefaults.standard
         guard let deviceCode = defaults.string(forKey: Keys.pendingDeviceCode),
               let userCode = defaults.string(forKey: Keys.pendingUserCode),
               let uri = defaults.string(forKey: Keys.pendingVerificationURI),
-              let expiresAt = defaults.object(forKey: Keys.pendingExpiresAt) as? Date,
-              expiresAt > Date() else {
-            Self.clearPendingLogin()
-            return
+              let expiresAt = defaults.object(forKey: Keys.pendingExpiresAt) as? Date else {
+            return nil
         }
-        loginCancelledByUser = false
-        loginTask = Task {
-            await self.pollForToken(deviceCode: deviceCode, userCode: userCode,
-                                    verificationURI: uri, deadline: expiresAt, interval: 5)
-        }
+        return (deviceCode, userCode, uri, expiresAt)
     }
 
     private static func clearPendingLogin() {
@@ -156,8 +202,10 @@ final class GitHubBackupManager: ObservableObject {
     /// 退出登录：删除 Keychain 中的 token。备份时间与自动备份设置保留。
     func logout() {
         loginCancelledByUser = true
+        loginGeneration += 1
         Self.clearPendingLogin()
         loginTask?.cancel()
+        loginTask = nil
         token = nil
         Self.deleteTokenFromKeychain()
         isLoggedIn = false
@@ -167,13 +215,18 @@ final class GitHubBackupManager: ObservableObject {
         statusMessage = "已退出 GitHub 登录"
     }
 
-    private func performLogin() async {
+    private func performLogin(generation: Int) async {
         isBusy = true
         defer {
-            isBusy = false
-            pendingUserCode = nil
-            pendingVerificationURL = nil
-            loginTask = nil
+            // 旧代次任务收尾不能清新任务状态（1.6.7）
+            if generation == loginGeneration {
+                isBusy = false
+                if loginCancelledByUser || Self.loadPendingLogin() == nil {
+                    pendingUserCode = nil
+                    pendingVerificationURL = nil
+                }
+                loginTask = nil
+            }
         }
         do {
             statusMessage = "正在向 GitHub 申请登录验证码…"
@@ -195,13 +248,17 @@ final class GitHubBackupManager: ObservableObject {
             await pollForToken(deviceCode: device.deviceCode, userCode: device.userCode,
                                verificationURI: device.verificationURI,
                                deadline: deadline, interval: max(device.interval, 1),
-                               alreadyBusy: true)
+                               alreadyBusy: true, generation: generation)
         } catch {
             if loginCancelledByUser {
                 statusMessage = "已取消 GitHub 登录"
             } else if error is CancellationError {
                 // 1.6.6：系统中断（切浏览器）不是用户取消，待授权状态还在就自动恢复轮询
-                statusMessage = "等待授权…（切换应用不会打断登录）"
+                statusMessage = "等待授权中，返回后自动继续"
+                scheduleResumePendingLogin()
+            } else if Self.loadPendingLogin() != nil {
+                // 申请后任何中断都保留 pending 并恢复，不误报失败/取消（1.6.7）
+                statusMessage = "等待授权中，返回后自动继续"
                 scheduleResumePendingLogin()
             } else {
                 statusMessage = Self.chineseMessage(for: error, fallback: "GitHub 登录失败")
@@ -210,9 +267,15 @@ final class GitHubBackupManager: ObservableObject {
     }
 
     /// 当前登录任务收尾（loginTask 清空）后恢复未过期授权轮询。
-    private func scheduleResumePendingLogin() {
+    private func scheduleResumePendingLogin(attempt: Int = 0) {
+        // 旧任务可能还没收尾（loginTask 未清），重试几次确保恢复（1.6.7）
         DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
-            self?.resumePendingLoginIfNeeded()
+            guard let self, !self.loginCancelledByUser,
+                  Self.loadPendingLogin() != nil else { return }
+            self.resumePendingLoginIfNeeded()
+            if self.loginTask == nil, attempt < 5 {
+                self.scheduleResumePendingLogin(attempt: attempt + 1)
+            }
         }
     }
 
@@ -220,19 +283,24 @@ final class GitHubBackupManager: ObservableObject {
     /// 那不是用户取消，到期前持续重试；只有点「取消登录」才停（1.6.4）。
     private func pollForToken(deviceCode: String, userCode: String,
                               verificationURI: String, deadline: Date,
-                              interval startInterval: Int, alreadyBusy: Bool = false) async {
+                              interval startInterval: Int, alreadyBusy: Bool = false,
+                              generation: Int) async {
         if !alreadyBusy {
             isBusy = true
             defer {
-                isBusy = false
-                pendingUserCode = nil
-                pendingVerificationURL = nil
-                loginTask = nil
+                if generation == loginGeneration {
+                    isBusy = false
+                    if loginCancelledByUser || Self.loadPendingLogin() == nil {
+                        pendingUserCode = nil
+                        pendingVerificationURL = nil
+                    }
+                    loginTask = nil
+                }
             }
         }
         pendingUserCode = userCode
         pendingVerificationURL = URL(string: verificationURI)
-        statusMessage = "请在浏览器打开 GitHub 验证页面，输入验证码：\(userCode)（切换应用不会打断登录）"
+        statusMessage = "等待授权中，返回后自动继续（验证码：\(userCode)）"
         var interval = startInterval
         do {
             while Date() < deadline {
@@ -255,14 +323,18 @@ final class GitHubBackupManager: ObservableObject {
                     )
                 } catch {
                     if loginCancelledByUser { throw CancellationError() }
-                    statusMessage = "等待授权…（切换应用不会打断登录）"
+                    statusMessage = "等待授权中，返回后自动继续"
                     continue
                 }
                 guard (200..<300).contains(tokenStatus) else {
-                    statusMessage = "等待授权…（切换应用不会打断登录）"
+                    statusMessage = "等待授权中，返回后自动继续"
                     continue
                 }
-                let result = try decode(TokenResponse.self, from: tokenData, action: "GitHub 登录")
+                guard let result = try? decode(TokenResponse.self, from: tokenData,
+                                               action: "GitHub 登录") else {
+                    statusMessage = "等待授权中，返回后自动继续"
+                    continue
+                }
                 if let accessToken = result.accessToken, !accessToken.isEmpty {
                     Self.clearPendingLogin()
                     token = accessToken
@@ -294,12 +366,12 @@ final class GitHubBackupManager: ObservableObject {
                     return
                 case "access_denied":
                     Self.clearPendingLogin()
-                    statusMessage = "已取消 GitHub 授权，登录未完成"
+                    statusMessage = "GitHub 已拒绝授权，登录未完成"
                     return
                 default:
-                    let detail = result.errorDescription ?? result.error ?? "未知错误"
-                    statusMessage = "GitHub 登录失败：\(detail)"
-                    return
+                    // 未知/临时错误不终止、不清 pending，到期前继续轮询（1.6.7）
+                    statusMessage = "等待授权中，返回后自动继续"
+                    continue
                 }
             }
             Self.clearPendingLogin()
@@ -307,9 +379,9 @@ final class GitHubBackupManager: ObservableObject {
         } catch {
             if loginCancelledByUser {
                 statusMessage = "已取消 GitHub 登录"
-            } else if error is CancellationError, Date() < deadline {
-                // 1.6.6：切浏览器时系统取消任务不算用户取消，未过期就自动恢复轮询
-                statusMessage = "等待授权…（切换应用不会打断登录）"
+            } else if Date() < deadline, Self.loadPendingLogin() != nil {
+                // 系统取消/网络中断不算用户取消，保留 pending 自动恢复（1.6.7）
+                statusMessage = "等待授权中，返回后自动继续"
                 scheduleResumePendingLogin()
             } else {
                 statusMessage = Self.chineseMessage(for: error, fallback: "GitHub 登录失败")

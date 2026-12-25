@@ -33,6 +33,7 @@ struct SettingsView: View {
     @ObservedObject private var backgroundStore = ReaderBackgroundStore.shared
     @ObservedObject private var githubBackup = GitHubBackupManager.shared
     @State private var showGitHubRestoreConfirm = false
+    @State private var showCancelLoginConfirm = false
     @State private var showResetConfirm = false
     @State private var backgroundPickerItem: PhotosPickerItem?
 
@@ -317,18 +318,27 @@ struct SettingsView: View {
                     .buttonStyle(.borderless)
                 }
                 if let url = githubBackup.pendingVerificationURL {
-                    Link(destination: url) {
+                    // 1.6.7：不用 Link，borderless 按钮只响应自身区域，
+                    // 避免 Form 整行点击连带触发同区其他按钮。
+                    Button {
+                        UIApplication.shared.open(url)
+                    } label: {
                         Label("打开 GitHub 授权页", systemImage: "safari")
                     }
+                    .buttonStyle(.borderless)
                 }
                 HStack(spacing: 8) {
                     ProgressView().controlSize(.small)
-                    Text("等待授权…（切换应用不会打断登录）").foregroundStyle(.secondary)
+                    Text("等待授权中，返回后自动继续").foregroundStyle(.secondary)
                 }
-                // 不能用 .cancel 角色，切浏览器关页面会被系统误触发取消登录
-                Button { githubBackup.cancelLogin() } label: {
+                // 1.6.7：取消必须二次确认。即使 Form 点击被连带触发，
+                // 也只是打开确认弹窗，不会直接取消登录、不会清 pending。
+                Button(role: .destructive) {
+                    showCancelLoginConfirm = true
+                } label: {
                     Text("取消登录")
                 }
+                .buttonStyle(.borderless)
             } else {
                 Button {
                     githubBackup.startLogin()
@@ -361,6 +371,12 @@ struct SettingsView: View {
                 }
             }
             Button("取消", role: .cancel) {}
+        }
+        .confirmationDialog("确定取消 GitHub 登录？验证码将作废。",
+                            isPresented: $showCancelLoginConfirm,
+                            titleVisibility: .visible) {
+            Button("取消登录", role: .destructive) { githubBackup.cancelLogin() }
+            Button("继续等待授权", role: .cancel) {}
         }
     }
 
