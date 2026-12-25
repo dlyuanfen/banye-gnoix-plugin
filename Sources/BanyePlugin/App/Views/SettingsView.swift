@@ -1,7 +1,7 @@
 import SwiftUI
 import UIKit
 import PhotosUI
-import SafariServices
+import WebKit
 import UniformTypeIdentifiers
 
 /// 设置页：聚合缓存管理、阅读默认排版、启动行为与关于信息。
@@ -35,7 +35,7 @@ struct SettingsView: View {
     @ObservedObject private var githubBackup = GitHubBackupManager.shared
     @State private var showGitHubRestoreConfirm = false
     @State private var showCancelLoginConfirm = false
-    @State private var safariURL: IdentifiableURL?
+    @State private var authWebURL: URL?
     @State private var showResetConfirm = false
     @State private var backgroundPickerItem: PhotosPickerItem?
 
@@ -43,6 +43,7 @@ struct SettingsView: View {
 
     @Environment(\.dismiss) private var dismiss
     var body: some View {
+        ZStack {
         NavigationStack {
             Form {
                 readingSection
@@ -114,6 +115,23 @@ struct SettingsView: View {
             } message: {
                 Text("将删除所有已下载正文和目录缓存，书架和阅读进度会保留。")
             }
+        }
+        // 1.6.8：授权页用插件内嵌 WKWebView 全屏覆盖显示，不走 sheet present、
+        // 不外部跳转。1.6.7 实测 Gnoix 宿主里 sheet 上再 present Safari sheet
+        // 会把下层设置页一起收掉回书架；覆盖层在插件自身视图层级内，无 present。
+        if let authWebURL {
+            GitHubAuthWebView(url: authWebURL,
+                              userCode: githubBackup.pendingUserCode) {
+                self.authWebURL = nil
+                githubBackup.resumePendingLoginIfNeeded()
+            }
+            .transition(.move(edge: .bottom))
+            .zIndex(10)
+        }
+        }
+        .animation(.easeInOut(duration: 0.25), value: authWebURL != nil)
+        .onChange(of: githubBackup.isLoggedIn) { _, loggedIn in
+            if loggedIn { authWebURL = nil }
         }
     }
 
@@ -320,14 +338,20 @@ struct SettingsView: View {
                     .buttonStyle(.borderless)
                 }
                 if let url = githubBackup.pendingVerificationURL {
-                    // 1.6.7：应用内 Safari 打开，不用 Link/openURL 外部跳转。
-                    // 牛哥实测：点跳转就关登录页、手动切浏览器不关——触发点是
-                    // 外部跳转动作本身（宿主收起插件页/Form 连带触发取消）。
-                    // 应用内 sheet 关掉后直接回设置页，轮询在单例里继续。
+                    // 1.6.8：插件内嵌 WKWebView 覆盖层打开，不外部跳转、
+                    // 不 sheet present（1.6.7 Safari sheet 在宿主里把设置页
+                    // 一起收掉）。关掉覆盖层直接回设置页，轮询在单例里继续。
                     Button {
-                        safariURL = IdentifiableURL(url: url)
+                        authWebURL = url
                     } label: {
                         Label("打开 GitHub 授权页", systemImage: "safari")
+                    }
+                    .buttonStyle(.borderless)
+                    Button {
+                        UIPasteboard.general.string = url.absoluteString
+                        toast = "已复制授权链接，可手动切浏览器打开"
+                    } label: {
+                        Label("复制授权链接", systemImage: "link")
                     }
                     .buttonStyle(.borderless)
                 }
@@ -381,10 +405,6 @@ struct SettingsView: View {
                             titleVisibility: .visible) {
             Button("取消登录", role: .destructive) { githubBackup.cancelLogin() }
             Button("继续等待授权", role: .cancel) {}
-        }
-        .sheet(item: $safariURL) { item in
-            SafariView(url: item.url)
-                .ignoresSafeArea()
         }
     }
 
@@ -506,21 +526,98 @@ struct SettingsView: View {
     }
 }
 
-// MARK: - 应用内 Safari（1.6.7 GitHub 授权页）
+// MARK: - 内嵌授权页（1.6.8 GitHub 设备码授权）
 
-/// sheet(item:) 需要 Identifiable，URL 本身不是。
-private struct IdentifiableURL: Identifiable {
+/// 插件自身视图层级内的全屏覆盖授权页：WKWebView 打开
+/// github.com/login/device 完成登录授权，关闭按钮回设置页。
+/// 不走 sheet/fullScreenCover present、不外部跳转，避开宿主收页。
+private struct GitHubAuthWebView: View {
     let url: URL
-    var id: String { url.absoluteString }
+    let userCode: String?
+    let onClose: () -> Void
+    @State private var isLoading = true
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 12) {
+                Button {
+                    onClose()
+                } label: {
+                    Label("关闭", systemImage: "xmark")
+                }
+                .buttonStyle(.borderless)
+                Spacer()
+                VStack(spacing: 2) {
+                    Text("GitHub 授权").font(.headline)
+                    if let userCode {
+                        Text("验证码 \(userCode)")
+                            .font(.caption.monospaced())
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                Spacer()
+                if isLoading {
+                    ProgressView().controlSize(.small)
+                } else {
+                    Color.clear.frame(width: 44, height: 1)
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
+            .background(.bar)
+            Divider()
+            AuthWebViewRepresentable(url: url, isLoading: $isLoading)
+        }
+        .background(Color(.systemBackground))
+        .ignoresSafeArea(edges: .bottom)
+    }
 }
 
-/// 应用内打开授权页，避免外部跳转触发宿主收起插件页/Form 连带取消登录。
-private struct SafariView: UIViewControllerRepresentable {
+private struct AuthWebViewRepresentable: UIViewRepresentable {
     let url: URL
+    @Binding var isLoading: Bool
 
-    func makeUIViewController(context: Context) -> SFSafariViewController {
-        SFSafariViewController(url: url)
+    func makeCoordinator() -> Coordinator { Coordinator(isLoading: $isLoading) }
+
+    func makeUIView(context: Context) -> WKWebView {
+        let configuration = WKWebViewConfiguration()
+        // 默认 websiteDataStore 保留 cookie，GitHub 登录态可复用
+        configuration.websiteDataStore = .default()
+        let webView = WKWebView(frame: .zero, configuration: configuration)
+        webView.navigationDelegate = context.coordinator
+        webView.uiDelegate = context.coordinator
+        webView.allowsBackForwardNavigationGestures = true
+        webView.load(URLRequest(url: url))
+        return webView
     }
 
-    func updateUIViewController(_ uiViewController: SFSafariViewController, context: Context) {}
+    func updateUIView(_ uiView: WKWebView, context: Context) {}
+
+    final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
+        @Binding var isLoading: Bool
+        init(isLoading: Binding<Bool>) { _isLoading = isLoading }
+
+        func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+            isLoading = true
+        }
+        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+            isLoading = false
+        }
+        func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+            isLoading = false
+        }
+        func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+            isLoading = false
+        }
+        // target=_blank 链接在同一 WebView 内打开，不新开窗口/不跳外部
+        func webView(_ webView: WKWebView,
+                     createWebViewWith configuration: WKWebViewConfiguration,
+                     for navigationAction: WKNavigationAction,
+                     windowFeatures: WKWindowFeatures) -> WKWebView? {
+            if navigationAction.targetFrame == nil, let target = navigationAction.request.url {
+                webView.load(URLRequest(url: target))
+            }
+            return nil
+        }
+    }
 }
