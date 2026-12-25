@@ -1,6 +1,7 @@
 import SwiftUI
 import UIKit
 import PhotosUI
+import SafariServices
 import UniformTypeIdentifiers
 
 /// 设置页：聚合缓存管理、阅读默认排版、启动行为与关于信息。
@@ -34,6 +35,7 @@ struct SettingsView: View {
     @ObservedObject private var githubBackup = GitHubBackupManager.shared
     @State private var showGitHubRestoreConfirm = false
     @State private var showCancelLoginConfirm = false
+    @State private var safariURL: IdentifiableURL?
     @State private var showResetConfirm = false
     @State private var backgroundPickerItem: PhotosPickerItem?
 
@@ -318,10 +320,12 @@ struct SettingsView: View {
                     .buttonStyle(.borderless)
                 }
                 if let url = githubBackup.pendingVerificationURL {
-                    // 1.6.7：不用 Link，borderless 按钮只响应自身区域，
-                    // 避免 Form 整行点击连带触发同区其他按钮。
+                    // 1.6.7：应用内 Safari 打开，不用 Link/openURL 外部跳转。
+                    // 牛哥实测：点跳转就关登录页、手动切浏览器不关——触发点是
+                    // 外部跳转动作本身（宿主收起插件页/Form 连带触发取消）。
+                    // 应用内 sheet 关掉后直接回设置页，轮询在单例里继续。
                     Button {
-                        UIApplication.shared.open(url)
+                        safariURL = IdentifiableURL(url: url)
                     } label: {
                         Label("打开 GitHub 授权页", systemImage: "safari")
                     }
@@ -377,6 +381,10 @@ struct SettingsView: View {
                             titleVisibility: .visible) {
             Button("取消登录", role: .destructive) { githubBackup.cancelLogin() }
             Button("继续等待授权", role: .cancel) {}
+        }
+        .sheet(item: $safariURL) { item in
+            SafariView(url: item.url)
+                .ignoresSafeArea()
         }
     }
 
