@@ -1,10 +1,10 @@
 {
     "apiVersion": 1,
-    "changelog": "修复 GitHub 登录一点打开授权页马上取消登录（验证码/授权链接/取消按钮拆行防连带触发、回前台恢复授权轮询）；关于页新增免责声明。未经手机验证。",
-    "downloadURL": "https://github.com/dlyuanfen/yuedu/releases/download/v1.6.6/banye.gnoixplugin",
+    "changelog": "修复 GitHub 登录点打开授权页就取消：授权页改应用内 Safari 打开（不再外部跳转收起登录页）、取消登录改二次确认防连带触发、等待授权独立保存返回自动继续。未经手机验证。",
+    "downloadURL": "https://github.com/dlyuanfen/yuedu/releases/download/v1.6.7/banye.gnoixplugin",
     "id": "banye",
     "name": "阅读",
-    "sha256": "db95f5377d4e684bab34ef2f233d9d08351052bfbab793ff8f18c3cbaaed6b11",
-    "size": 4894641,
-    "version": "1.6.6"
+    "sha256": "d5e2123d6567eb9ae724ee3edf43bdf7da9cb97eab61040147755c55134e282b",
+    "size": 4911345,
+    "version": "1.6.7"
 }
