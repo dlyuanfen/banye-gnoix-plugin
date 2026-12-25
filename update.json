@@ -1,10 +1,10 @@
 {
     "apiVersion": 1,
-    "changelog": "自动滚屏修复（按秒真翻页、横屏透明线、滚动模式自动切分页）、滚屏图标换文本箭头、搜索框移顶部且历史在下、GitHub登录切浏览器不再被取消。",
-    "downloadURL": "https://github.com/dlyuanfen/yuedu/releases/download/v1.6.5/banye.gnoixplugin",
+    "changelog": "修复 GitHub 登录一点打开授权页马上取消登录（验证码/授权链接/取消按钮拆行防连带触发、回前台恢复授权轮询）；关于页新增免责声明。未经手机验证。",
+    "downloadURL": "https://github.com/dlyuanfen/yuedu/releases/download/v1.6.6/banye.gnoixplugin",
     "id": "banye",
     "name": "阅读",
-    "sha256": "11fe0455077ab4aa73edee18756d36b8b545382e806bd66a94cc46a34dc9eda0",
-    "size": 4891823,
-    "version": "1.6.5"
+    "sha256": "db95f5377d4e684bab34ef2f233d9d08351052bfbab793ff8f18c3cbaaed6b11",
+    "size": 4894641,
+    "version": "1.6.6"
 }
